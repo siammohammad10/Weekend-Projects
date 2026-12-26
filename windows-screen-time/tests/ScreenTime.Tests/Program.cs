@@ -1,6 +1,14 @@
 using ScreenTime.Core;
 
 if (args.Length == 2 && args[0] == "--fixture") return Fixture.Write(args[1]);
+// The browser extension test starts this program as its native host, the way Chrome starts the tracker on Windows.
+if (args.Length > 0 && args[0].StartsWith("chrome-extension://", StringComparison.Ordinal))
+{
+    var dbPath = Environment.GetEnvironmentVariable("SCREENTIME_DB") ?? Store.DefaultPath();
+    using var hostStore = new Store(dbPath);
+    new NativeHost(hostStore, Console.OpenStandardInput(), Console.OpenStandardOutput()).Run();
+    return 0;
+}
 
 // A small test runner with no packages, so the tests also run where NuGet can't be reached.
 // Run with: dotnet run --project tests/ScreenTime.Tests
@@ -309,6 +317,111 @@ Test("notices writes from another connection", () =>
         Eq(1, a.Timers().Count, "sees the timer");
     }
     File.Delete(path);
+});
+
+// ---------- websites ----------
+
+Test("turns addresses into site names", () =>
+{
+    Eq("youtube.com", Sites.SiteOf("https://www.youtube.com/watch?v=abc"), "www");
+    Eq("facebook.com", Sites.SiteOf("https://m.facebook.com/"), "subdomain");
+    Eq("bbc.co.uk", Sites.SiteOf("https://www.bbc.co.uk/news"), "second level");
+    Eq("prothomalo.com.bd", Sites.SiteOf("https://en.prothomalo.com.bd/"), "bd");
+    Eq("localhost", Sites.SiteOf("http://localhost:8080/"), "localhost");
+    Eq("192.168.1.1", Sites.SiteOf("http://192.168.1.1/"), "ip");
+    Eq<string?>(null, Sites.SiteOf("chrome://settings"), "browser page");
+    Eq<string?>(null, Sites.SiteOf("file:///C:/x.html"), "file");
+    Eq<string?>(null, Sites.SiteOf("not a url"), "junk");
+    Eq(Category.Entertainment, Categories.Guess("site:youtube.com"), "category");
+    Eq(Category.Education, Categories.Guess("site:depts.ttu.edu"), "edu");
+    Eq(Category.Browsing, Categories.Guess("site:example.com"), "default");
+});
+
+byte[] Frame(string json)
+{
+    var body = System.Text.Encoding.UTF8.GetBytes(json);
+    var all = new byte[body.Length + 4];
+    BitConverter.GetBytes((uint)body.Length).CopyTo(all, 0);
+    body.CopyTo(all, 4);
+    return all;
+}
+
+List<string> Unframe(byte[] data)
+{
+    var list = new List<string>();
+    int i = 0;
+    while (i + 4 <= data.Length)
+    {
+        int n = (int)BitConverter.ToUInt32(data, i);
+        list.Add(System.Text.Encoding.UTF8.GetString(data, i + 4, n));
+        i += 4 + n;
+    }
+    return list;
+}
+
+Test("the native host records the active site and answers with paused sites", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        var now = t0;
+        store.SetTimer("site:youtube.com", 30);
+        store.Record([new MinuteUsage(now.ToUnixTimeSeconds() / 60 - 40, "site:youtube.com", "youtube.com", 60)], []);
+        var input = new MemoryStream([.. Frame("{\"type\":\"active\",\"browser\":\"chrome\",\"site\":\"www.YouTube.com\"}"), .. Frame("{\"type\":\"active\",\"browser\":\"edge\",\"site\":null}")]);
+        var output = new MemoryStream();
+        new NativeHost(store, input, output) { Clock = () => now }.Run();
+        var replies = Unframe(output.ToArray());
+        Eq(2, replies.Count, "a reply per message");
+        True(replies[0].Contains("\"paused\":[]"), "not paused yet: " + replies[0]);
+        Eq("youtube.com", store.BrowserSite("chrome", now, TimeSpan.FromSeconds(6)), "site saved, cleaned");
+        Eq<string?>(null, store.BrowserSite("edge", now, TimeSpan.FromSeconds(6)), "no site in edge");
+        Eq<string?>(null, store.BrowserSite("chrome", now.AddSeconds(10), TimeSpan.FromSeconds(6)), "too old to trust");
+
+        // Use up the timer: 30 minutes today.
+        var rows = Enumerable.Range(1, 30).Select(i => new MinuteUsage(now.ToUnixTimeSeconds() / 60 - i, "site:youtube.com", "youtube.com", 60)).ToList();
+        store.Record(rows, []);
+        var state = System.Text.Encoding.UTF8.GetString(new NativeHost(store, Stream.Null, Stream.Null) { Clock = () => now }.State());
+        True(state.Contains("\"site\":\"youtube.com\",\"reason\":\"timer\",\"minutes\":30"), "paused by timer: " + state);
+    }
+    File.Delete(path);
+});
+
+Test("the native host pauses Focus mode sites and takes breaks", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        var now = t0;
+        store.SetFocusApp("site:reddit.com", true);
+        store.SetFocus(true);
+        var host = new NativeHost(store, new MemoryStream(Frame("{\"type\":\"break\",\"minutes\":5}")), new MemoryStream()) { Clock = () => now };
+        True(System.Text.Encoding.UTF8.GetString(host.State()).Contains("reddit.com"), "paused in focus");
+        host.Run();
+        True(!System.Text.Encoding.UTF8.GetString(host.State()).Contains("reddit.com"), "free during the break");
+        Eq(now.AddMinutes(5), store.Focus().BreakUntil!.Value, "break saved");
+    }
+    File.Delete(path);
+});
+
+Test("the native host ignores junk and stops at the end of input", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        var output = new MemoryStream();
+        var input = new MemoryStream([.. Frame("not json"), 0xFF, 0xFF, 0xFF, 0x7F]);
+        new NativeHost(store, input, output).Run();
+        Eq(1, Unframe(output.ToArray()).Count, "answered the junk, then stopped at the oversized length");
+    }
+    File.Delete(path);
+});
+
+Test("writes a native host manifest Chrome can read", () =>
+{
+    var m = NativeHost.Manifest("ScreenTime.Tracker.exe", ["abc"]);
+    using var doc = System.Text.Json.JsonDocument.Parse(m);
+    Eq("com.siammohammad10.screentime", doc.RootElement.GetProperty("name").GetString(), "name");
+    Eq("chrome-extension://abc/", doc.RootElement.GetProperty("allowed_origins")[0].GetString(), "origin");
 });
 
 // ---------- run ----------
