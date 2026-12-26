@@ -458,7 +458,7 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
         page.Children.Add(Card(cats, 8));
 
         page.Children.Add(SectionLabel("Your data"));
-        var folder = Path.GetDirectoryName(Main.DbPath) ?? "";
+        var folder = System.IO.Path.GetDirectoryName(Main.DbPath) ?? "";
         var data = Stack(
             T("Everything stays on this PC", 15, Theme.SemiBold),
             T($"Usage is saved in {Main.DbPath}. Nothing is sent anywhere.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap),
