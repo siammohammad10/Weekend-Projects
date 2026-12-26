@@ -86,6 +86,8 @@ internal static unsafe partial class Win32
     public static partial nuint SetTimer(IntPtr hwnd, nuint id, uint ms, IntPtr proc);
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial uint RegisterWindowMessageW(string name);
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial IntPtr FindWindowW(string? className, string? windowName);
 
     [LibraryImport("user32.dll")]
     public static partial IntPtr GetForegroundWindow();

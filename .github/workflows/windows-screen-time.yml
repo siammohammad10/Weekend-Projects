@@ -3,6 +3,9 @@ name: Windows Screen Time
 # Builds the Windows screen time app on a Windows machine whenever it changes: runs the tests,
 # compiles the tracker ahead of time, measures how much memory it uses, draws each dashboard page
 # to an image from made-up test data, and keeps a zip of the app to try.
+permissions:
+  contents: write
+
 on:
   push:
     paths:
@@ -27,14 +30,20 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Read the version
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "Version $v"
+
       - name: Run the tests
         run: dotnet run --project tests/ScreenTime.Tests -c Release
 
       - name: Build the tracker (Native AOT)
-        run: dotnet publish src/ScreenTime.Tracker -c Release -r win-x64 -o out
+        run: dotnet publish src/ScreenTime.Tracker -c Release -r win-x64 -p:Version=$env:VERSION -o out
 
       - name: Build the dashboard
-        run: dotnet publish src/ScreenTime.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
+        run: dotnet publish src/ScreenTime.App -c Release -r win-x64 -p:Version=$env:VERSION --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
 
       - name: File sizes
         run: Get-ChildItem out -File | Sort-Object Length -Descending | Format-Table Name, @{n='MB';e={[math]::Round($_.Length/1MB,2)}}
@@ -91,14 +100,70 @@ jobs:
             "END-RENDER"
           }
 
+      - name: Build the installer and the portable zip
+        run: |
+          choco install innosetup --no-progress -y | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=$env:VERSION" installer/ScreenTime.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Compress-Archive -Path out/ScreenTime.exe, out/ScreenTime.Tracker.exe, LICENSE -DestinationPath "dist/WindowsScreenTime-$env:VERSION-portable.zip"
+          Get-ChildItem dist | Format-Table Name, @{n='MB';e={[math]::Round($_.Length/1MB,2)}}
+
+      - name: Install, check and uninstall
+        run: |
+          $setup = "dist/WindowsScreenTime-$env:VERSION-Setup.exe"
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Setup failed with code $($p.ExitCode)" }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Windows Screen Time'
+          foreach ($f in 'ScreenTime.exe', 'ScreenTime.Tracker.exe', 'unins000.exe') { if (-not (Test-Path (Join-Path $app $f))) { throw "$f wasn't installed" } }
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').WindowsScreenTime
+          if ($run -notlike '*ScreenTime.Tracker.exe*') { throw "Start with Windows wasn't set up" }
+          Start-Sleep -Seconds 5
+          if (-not (Get-Process -Name 'ScreenTime.Tracker' -ErrorAction SilentlyContinue)) { throw "The tracker didn't start after installing" }
+          "Installed to $app, tracker running, starts with Windows"
+          & (Join-Path $app 'ScreenTime.Tracker.exe') --quit
+          Start-Sleep -Seconds 3
+          if (Get-Process -Name 'ScreenTime.Tracker' -ErrorAction SilentlyContinue) { throw "The tracker didn't quit when asked" }
+          "The tracker quit when asked"
+          $u = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru -Wait
+          Start-Sleep -Seconds 3
+          if (Test-Path (Join-Path $app 'ScreenTime.exe')) { throw "Uninstall left the app behind" }
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).WindowsScreenTime
+          if ($run) { throw "Uninstall left the startup entry behind" }
+          "Uninstalled cleanly"
+
       - uses: actions/upload-artifact@v4
         with:
           name: windows-screen-time
-          path: |
-            windows-screen-time/out/ScreenTime.exe
-            windows-screen-time/out/ScreenTime.Tracker.exe
+          path: windows-screen-time/dist/*
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows-screen-time-renders
           path: windows-screen-time/renders/*.png
+
+  # Publishes a pre-release when VERSION changes on main, with the installer and the portable zip.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-screen-time
+          path: dist
+      - name: Publish the release if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(tr -d ' \r\n' < windows-screen-time/VERSION)
+          tag="windows-screen-time-v$v"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is already released"
+            exit 0
+          fi
+          gh release create "$tag" dist/* \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Windows Screen Time $v" \
+            --notes-file windows-screen-time/RELEASE_NOTES.md

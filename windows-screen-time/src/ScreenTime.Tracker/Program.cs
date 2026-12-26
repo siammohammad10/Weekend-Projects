@@ -43,6 +43,14 @@ internal static unsafe class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Ask a running tracker to save and quit (the installer uses this before updating).
+        if (args.Contains("--quit"))
+        {
+            var running = FindWindowW("WindowsScreenTimeTracker", null);
+            if (running != IntPtr.Zero) PostMessageW(running, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            return 0;
+        }
+
         string dbPath = Store.DefaultPath();
         for (int i = 0; i < args.Length; i++)
         {
@@ -120,7 +128,7 @@ internal static unsafe class Program
                     Save();
                     return 1;
                 case WM_ENDSESSION:
-                    if (wParam != IntPtr.Zero) Shutdown();
+                    if (wParam != IntPtr.Zero) { Shutdown(); DestroyWindow(hwnd); }
                     return IntPtr.Zero;
                 case TrayMessage:
                     int ev = (int)(lParam & 0xFFFF);
