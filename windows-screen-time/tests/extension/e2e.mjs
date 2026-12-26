@@ -57,7 +57,13 @@ const sql = q => execFileSync('python3', ['-c', `import sqlite3,sys;c=sqlite3.co
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(what, fn, ms = 15000) {
   const end = Date.now() + ms;
-  while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(250); }
+  while (Date.now() < end) {
+    // The database may exist a moment before its tables do, so a failed read just means "not yet".
+    let v = false;
+    try { v = await fn(); } catch { v = false; }
+    if (v) return v;
+    await sleep(250);
+  }
   throw new Error(`Timed out: ${what}`);
 }
 

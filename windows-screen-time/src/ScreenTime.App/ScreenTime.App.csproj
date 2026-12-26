@@ -13,6 +13,8 @@
     <WindowsAppSdkBootstrapInitialize>false</WindowsAppSdkBootstrapInitialize>
     <WindowsAppSdkDeploymentManagerInitialize>false</WindowsAppSdkDeploymentManagerInitialize>
     <WindowsAppSdkUndockedRegFreeWinRTInitialize>false</WindowsAppSdkUndockedRegFreeWinRTInitialize>
+    <!-- Needed for a single-file .exe with the Windows App SDK (it embeds the resources index). -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <UseWPF>true</UseWPF>
     <AssemblyName>ScreenTime</AssemblyName>
     <RootNamespace>ScreenTime.App</RootNamespace>
