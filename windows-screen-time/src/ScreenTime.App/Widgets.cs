@@ -1,6 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Windows.Widgets;
 using Microsoft.Windows.Widgets.Providers;
 using ScreenTime.Core;
@@ -90,137 +88,25 @@ public sealed class WidgetProvider : IWidgetProvider, IWidgetProvider2
         foreach (var (id, size) in list) Update(id, size);
     }
 
+    static WidgetCardSize Map(WidgetSize size) => size switch
+    {
+        WidgetSize.Small => WidgetCardSize.Small,
+        WidgetSize.Medium => WidgetCardSize.Medium,
+        _ => WidgetCardSize.Large,
+    };
+
     static void Update(string id, WidgetSize size)
     {
         try
         {
             var options = new WidgetUpdateRequestOptions(id)
             {
-                Template = WidgetCards.Template(size),
-                Data = WidgetCards.Data(size),
+                Template = WidgetCards.Template(Map(size)),
+                Data = WidgetCards.Data(Map(size)),
             };
             WidgetManager.GetDefault().UpdateWidget(options);
         }
         catch (Exception) { }
-    }
-}
-
-// The Adaptive Cards the widget shows, and the numbers that fill them.
-public static class WidgetCards
-{
-    public static string Data(WidgetSize size)
-    {
-        using var store = new Store(Store.DefaultPath());
-        var today = store.Today();
-        var day = store.Day(today);
-        var avg = store.DailyAverage(today);
-        int count = size switch { WidgetSize.Small => 0, WidgetSize.Medium => 3, _ => 5 };
-        long max = day.Apps.Count > 0 ? day.Apps[0].Seconds : 1;
-        var apps = new JsonArray();
-        foreach (var a in day.Apps.Take(count))
-            apps.Add(new JsonObject
-            {
-                ["name"] = a.App.Name,
-                ["time"] = Format.Duration(a.Seconds),
-                ["share"] = Math.Max(1, (int)Math.Round(100.0 * a.Seconds / max)),
-                ["rest"] = Math.Max(1, 100 - (int)Math.Round(100.0 * a.Seconds / max)),
-            });
-        var timers = new JsonArray();
-        if (size == WidgetSize.Large)
-        {
-            foreach (var t in store.Timers())
-            {
-                long left = t.MinutesPerDay * 60L - store.UsedSeconds(t.AppKey, today);
-                if (left > 15 * 60) continue;
-                var name = store.FindApp(t.AppKey)?.Name ?? Sites.Name(t.AppKey);
-                timers.Add(new JsonObject { ["text"] = left <= 0 ? $"{name} is paused for today" : $"{name}: {Format.Duration(left)} left" });
-            }
-        }
-        string compare = avg > 0 && day.TotalSeconds > 0
-            ? $"{(day.TotalSeconds >= avg ? "↑" : "↓")} {Math.Abs((day.TotalSeconds - avg) / (double)avg):P0} vs. your average"
-            : "Today";
-        var data = new JsonObject
-        {
-            ["total"] = Format.Duration(day.TotalSeconds),
-            ["compare"] = compare,
-            ["apps"] = apps,
-            ["hasApps"] = apps.Count > 0,
-            ["timers"] = timers,
-            ["hasTimers"] = timers.Count > 0,
-            ["unlocks"] = $"{day.Unlocks} unlock{(day.Unlocks == 1 ? "" : "s")}",
-        };
-        return data.ToJsonString();
-    }
-
-    public static string Template(WidgetSize size)
-    {
-        var body = new JsonArray
-        {
-            new JsonObject { ["type"] = "TextBlock", ["text"] = "Screen time", ["size"] = "small", ["isSubtle"] = true, ["weight"] = "bolder" },
-            new JsonObject { ["type"] = "TextBlock", ["text"] = "${total}", ["size"] = size == WidgetSize.Small ? "extraLarge" : "extraLarge", ["weight"] = "bolder", ["spacing"] = "none" },
-            new JsonObject { ["type"] = "TextBlock", ["text"] = "${compare}", ["size"] = "small", ["isSubtle"] = true, ["spacing"] = "none", ["wrap"] = true },
-        };
-        if (size != WidgetSize.Small)
-        {
-            body.Add(new JsonObject
-            {
-                ["type"] = "Container",
-                ["spacing"] = "medium",
-                ["$when"] = "${hasApps}",
-                ["items"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["type"] = "Container",
-                        ["$data"] = "${apps}",
-                        ["spacing"] = "small",
-                        ["items"] = new JsonArray
-                        {
-                            new JsonObject
-                            {
-                                ["type"] = "ColumnSet",
-                                ["columns"] = new JsonArray
-                                {
-                                    new JsonObject { ["type"] = "Column", ["width"] = "stretch", ["items"] = new JsonArray { new JsonObject { ["type"] = "TextBlock", ["text"] = "${name}", ["size"] = "small", ["weight"] = "bolder" } } },
-                                    new JsonObject { ["type"] = "Column", ["width"] = "auto", ["items"] = new JsonArray { new JsonObject { ["type"] = "TextBlock", ["text"] = "${time}", ["size"] = "small", ["isSubtle"] = true } } },
-                                },
-                            },
-                            new JsonObject
-                            {
-                                ["type"] = "ColumnSet",
-                                ["spacing"] = "none",
-                                ["columns"] = new JsonArray
-                                {
-                                    new JsonObject { ["type"] = "Column", ["width"] = "${share}", ["style"] = "accent", ["minHeight"] = "4px", ["items"] = new JsonArray() },
-                                    new JsonObject { ["type"] = "Column", ["width"] = "${rest}", ["items"] = new JsonArray() },
-                                },
-                            },
-                        },
-                    },
-                },
-            });
-            body.Add(new JsonObject { ["type"] = "TextBlock", ["text"] = "Apps you use show up here.", ["size"] = "small", ["isSubtle"] = true, ["$when"] = "${!hasApps}", ["wrap"] = true });
-        }
-        if (size == WidgetSize.Large)
-        {
-            body.Add(new JsonObject { ["type"] = "TextBlock", ["text"] = "${unlocks}", ["size"] = "small", ["isSubtle"] = true, ["spacing"] = "medium" });
-            body.Add(new JsonObject
-            {
-                ["type"] = "Container",
-                ["$when"] = "${hasTimers}",
-                ["spacing"] = "small",
-                ["items"] = new JsonArray { new JsonObject { ["type"] = "TextBlock", ["$data"] = "${timers}", ["text"] = "${text}", ["size"] = "small", ["wrap"] = true, ["color"] = "attention" } },
-            });
-        }
-        var card = new JsonObject
-        {
-            ["type"] = "AdaptiveCard",
-            ["$schema"] = "http://adaptivecards.io/schemas/adaptive-card.json",
-            ["version"] = "1.5",
-            ["body"] = body,
-            ["selectAction"] = new JsonObject { ["type"] = "Action.Execute", ["verb"] = "open" },
-        };
-        return card.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
     }
 }
 

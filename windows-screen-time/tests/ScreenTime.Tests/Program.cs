@@ -438,6 +438,40 @@ Test("keeps notification counts by app", () =>
     File.Delete(path);
 });
 
+Test("the widget's cards are valid and filled from the day's numbers", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path))
+    {
+        var today = store.Today();
+        var noon = store.StartOf(today).AddHours(12).ToUnixTimeSeconds() / 60;
+        store.Record([.. Enumerable.Range(0, 90).Select(i => new MinuteUsage(noon + i, "C:\\a\\code.exe", "Visual Studio Code", 60)),
+                      .. Enumerable.Range(0, 30).Select(i => new MinuteUsage(noon + 100 + i, "site:youtube.com", "youtube.com", 60))], []);
+        store.SetTimer("site:youtube.com", 35);
+        foreach (var size in Enum.GetValues<WidgetCardSize>())
+        {
+            using var template = System.Text.Json.JsonDocument.Parse(WidgetCards.Template(size));
+            Eq("AdaptiveCard", template.RootElement.GetProperty("type").GetString(), $"{size} card type");
+            using var data = System.Text.Json.JsonDocument.Parse(WidgetCards.Data(store, size));
+            Eq("2 h", data.RootElement.GetProperty("total").GetString(), $"{size} total");
+            int apps = data.RootElement.GetProperty("apps").GetArrayLength();
+            Eq(size == WidgetCardSize.Small ? 0 : 2, apps, $"{size} apps");
+            // Every ${name} the template uses must be in the data.
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(WidgetCards.Template(size), @"\$\{!?(\w+)\}"))
+            {
+                var key = m.Groups[1].Value;
+                bool inTop = data.RootElement.TryGetProperty(key, out _);
+                bool inApp = apps > 0 && data.RootElement.GetProperty("apps")[0].TryGetProperty(key, out _);
+                bool inTimer = key == "text";
+                True(inTop || inApp || inTimer, $"{size}: ${{{key}}} has data");
+            }
+        }
+        using var large = System.Text.Json.JsonDocument.Parse(WidgetCards.Data(store, WidgetCardSize.Large));
+        Eq("youtube.com: 5 m left", large.RootElement.GetProperty("timers")[0].GetProperty("text").GetString(), "timer running low");
+    }
+    File.Delete(path);
+});
+
 // ---------- run ----------
 
 int failed = 0;

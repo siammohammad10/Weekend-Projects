@@ -52,6 +52,10 @@ static class Fixture
             }
             store.Record(rows, unlocks);
         }
+        var now = DateTimeOffset.Now;
+        store.RecordNotifications([.. Enumerable.Range(0, 14).Select(i => (now.AddMinutes(-10 * i), "Discord", "Discord")),
+            .. Enumerable.Range(0, 6).Select(i => (now.AddMinutes(-15 * i), "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows", "Outlook")),
+            .. Enumerable.Range(0, 3).Select(i => (now.AddMinutes(-20 * i), "Chrome", "Google Chrome"))]);
         store.SetTimer(apps[3].Key, 45);
         store.SetTimer(apps[5].Key, 60);
         store.SetFocusApp(apps[3].Key, true);

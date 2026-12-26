@@ -183,6 +183,23 @@ jobs:
           if (-not $server) { throw "The widget provider isn't running" }
           "Windows started the widget provider through COM: $($server.CommandLine)"
           [Runtime.InteropServices.Marshal]::ReleaseComObject($obj) | Out-Null
+
+          # Chrome starts the packaged tracker through the package's alias; check that path answers.
+          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\ScreenTimeTracker.exe'
+          if (-not (Test-Path $alias)) { throw "The package's alias for the tracker is missing" }
+          $psi = [Diagnostics.ProcessStartInfo]::new($alias)
+          $psi.ArgumentList.Add('chrome-extension://kpghpjoigdhnhclnkjgomobmikopcgil/')
+          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+          $p = [Diagnostics.Process]::Start($psi)
+          $body = [Text.Encoding]::UTF8.GetBytes('{"type":"active","browser":"edge","site":"github.com"}')
+          $in = $p.StandardInput.BaseStream
+          $in.Write([BitConverter]::GetBytes([uint32]$body.Length), 0, 4); $in.Write($body, 0, $body.Length); $in.Flush()
+          $out = $p.StandardOutput.BaseStream
+          $len = New-Object byte[] 4; $n = 0; while ($n -lt 4) { $n += $out.Read($len, $n, 4 - $n) }
+          $size = [BitConverter]::ToUInt32($len, 0); $reply = New-Object byte[] $size; $n = 0
+          while ($n -lt $size) { $n += $out.Read($reply, $n, $size - $n) }
+          $in.Close(); $p.WaitForExit(10000) | Out-Null
+          "The packaged tracker answered as the browser host: $([Text.Encoding]::UTF8.GetString($reply))"
           Get-Process -Name ScreenTime, ScreenTime.Tracker -ErrorAction SilentlyContinue | Stop-Process -Force
           Remove-AppxPackage $pkg.PackageFullName
           "Removed the package"
