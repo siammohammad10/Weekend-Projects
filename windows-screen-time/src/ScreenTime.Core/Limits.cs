@@ -27,7 +27,7 @@ public static class DaysExt
 
 // A daily time window such as 22:30 to 07:00. "Days" are the days the window starts on,
 // so a Friday-night bedtime runs into Saturday morning.
-public sealed record Window(TimeOnly Start, TimeOnly End, Days Days)
+public sealed record TimeWindow(TimeOnly Start, TimeOnly End, Days Days)
 {
     public bool IsActive(DateTime local)
     {
@@ -43,10 +43,10 @@ public sealed record Window(TimeOnly Start, TimeOnly End, Days Days)
 
 public sealed record AppTimer(string AppKey, int MinutesPerDay);
 
-public sealed record BedtimeSettings(bool Enabled, Window Window, bool Grayscale)
+public sealed record BedtimeSettings(bool Enabled, TimeWindow Window, bool Grayscale)
 {
     public static readonly BedtimeSettings Default =
-        new(false, new Window(new TimeOnly(23, 0), new TimeOnly(7, 0), Days.Every), true);
+        new(false, new TimeWindow(new TimeOnly(23, 0), new TimeOnly(7, 0), Days.Every), true);
 
     public bool IsActive(DateTime local) => Enabled && Window.IsActive(local);
 }

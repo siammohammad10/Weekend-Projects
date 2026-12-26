@@ -286,7 +286,7 @@ public sealed class Store : IDisposable
         var d = BedtimeSettings.Default;
         return new BedtimeSettings(
             Setting("bedtime.on") == "1",
-            new Window(ParseTime(Setting("bedtime.start"), d.Window.Start), ParseTime(Setting("bedtime.end"), d.Window.End),
+            new TimeWindow(ParseTime(Setting("bedtime.start"), d.Window.Start), ParseTime(Setting("bedtime.end"), d.Window.End),
                 int.TryParse(Setting("bedtime.days"), out var days) ? (Days)days : d.Window.Days),
             Setting("bedtime.grayscale") is { } g ? g == "1" : d.Grayscale);
     }

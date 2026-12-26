@@ -127,14 +127,14 @@ Test("carries fractions of a second over", () =>
 
 Test("bedtime windows cross midnight", () =>
 {
-    var w = new Window(new TimeOnly(22, 30), new TimeOnly(7, 0), Days.Weekdays);
+    var w = new TimeWindow(new TimeOnly(22, 30), new TimeOnly(7, 0), Days.Weekdays);
     True(w.IsActive(new DateTime(2026, 12, 7, 23, 0, 0)), "Monday night");
     True(w.IsActive(new DateTime(2026, 12, 8, 6, 59, 0)), "Tuesday morning, from Monday");
     True(!w.IsActive(new DateTime(2026, 12, 8, 7, 0, 0)), "ends at 7");
     True(!w.IsActive(new DateTime(2026, 12, 7, 6, 0, 0)), "Monday morning belongs to Sunday night");
     True(w.IsActive(new DateTime(2026, 12, 12, 6, 0, 0)), "Saturday morning belongs to Friday night");
     True(!w.IsActive(new DateTime(2026, 12, 12, 23, 0, 0)), "Saturday night is off");
-    var day = new Window(new TimeOnly(9, 0), new TimeOnly(17, 0), Days.Every);
+    var day = new TimeWindow(new TimeOnly(9, 0), new TimeOnly(17, 0), Days.Every);
     True(day.IsActive(new DateTime(2026, 12, 7, 12, 0, 0)), "daytime window");
     True(!day.IsActive(new DateTime(2026, 12, 7, 18, 0, 0)), "after it");
 });
@@ -276,7 +276,7 @@ Test("keeps timers, bedtime, focus apps and category changes", () =>
         Eq(45, timers[0].MinutesPerDay, "minutes");
 
         Eq(false, store.Bedtime().Enabled, "bedtime off by default");
-        store.SetBedtime(new BedtimeSettings(true, new Window(new TimeOnly(22, 15), new TimeOnly(6, 45), Days.Weekdays), false));
+        store.SetBedtime(new BedtimeSettings(true, new TimeWindow(new TimeOnly(22, 15), new TimeOnly(6, 45), Days.Weekdays), false));
         var b = store.Bedtime();
         Eq(true, b.Enabled, "on");
         Eq(new TimeOnly(22, 15), b.Window.Start, "start");

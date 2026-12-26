@@ -54,7 +54,7 @@ static class Fixture
         store.SetTimer(apps[5].Key, 60);
         store.SetFocusApp(apps[3].Key, true);
         store.SetFocusApp(apps[5].Key, true);
-        store.SetBedtime(new BedtimeSettings(true, new Window(new TimeOnly(23, 0), new TimeOnly(7, 0), Days.Every), true));
+        store.SetBedtime(new BedtimeSettings(true, new TimeWindow(new TimeOnly(23, 0), new TimeOnly(7, 0), Days.Every), true));
         Console.WriteLine($"Wrote fixture data to {path}");
         return 0;
     }
