@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Windows.Widgets;
 using Microsoft.Windows.Widgets.Providers;
 using ScreenTime.Core;
 
