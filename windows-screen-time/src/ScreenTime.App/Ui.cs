@@ -25,7 +25,7 @@ internal static class Ui
         };
 
     public static TextBlock Title(string text) => T(text, 28, Theme.Bold).With(t => t.Margin = new Thickness(0, 0, 0, 4));
-    public static TextBlock Caption(string text) => T(text, 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap);
+    public static TextBlock Caption(string text) => T(text, 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap).With(t => { t.MaxWidth = 580; t.HorizontalAlignment = HorizontalAlignment.Left; });
     public static TextBlock SectionLabel(string text) => T(text, 13, Theme.SemiBold, Theme.Secondary).With(t => t.Margin = new Thickness(4, 22, 0, 8));
 
     public static T With<T>(this T element, Action<T> setup) { setup(element); return element; }

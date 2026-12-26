@@ -54,7 +54,7 @@ internal static class Charts
             var t = Ui.T(label, 11, Theme.Regular, Theme.Secondary).With(x =>
             {
                 x.VerticalAlignment = VerticalAlignment.Top;
-                x.Margin = new Thickness(8, Math.Max(0, frac * height - 8), 0, 0);
+                x.Margin = new Thickness(8, Math.Clamp(frac * height - 8, 0, height - 15), 0, 0);
             });
             Grid.SetColumn(t, 1);
             outer.Children.Add(t);
