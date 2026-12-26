@@ -64,7 +64,10 @@ jobs:
           foreach ($pg in $pages) {
             $file = "renders/$($pg[0])-$($pg[1]).png"
             $proc = Start-Process -FilePath out/ScreenTime.exe -ArgumentList '--db', $fx, '--render', $file, '--page', $pg[0], '--theme', $pg[1] -PassThru -Wait
-            if ($proc.ExitCode -ne 0 -or -not (Test-Path $file)) { throw "Drawing $file failed with code $($proc.ExitCode)" }
+            if ($proc.ExitCode -ne 0 -or -not (Test-Path $file)) {
+              if (Test-Path "$file.error.txt") { Get-Content "$file.error.txt" }
+              throw "Drawing $file failed with code $($proc.ExitCode)"
+            }
           }
           Get-ChildItem renders | Format-Table Name, Length
 

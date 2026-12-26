@@ -46,7 +46,11 @@ internal static class Program
         Ui.ApplyScrollbarStyle(app);
         using var store = new Store(dbPath);
 
-        if (render is not null) return Render(app, store, dbPath, render, page, date, width, height);
+        if (render is not null)
+        {
+            try { return Render(app, store, dbPath, render, page, date, width, height); }
+            catch (Exception e) { File.WriteAllText(render + ".error.txt", e.ToString()); return 4; }
+        }
 
         // One dashboard at a time: if it's already open, bring it to the front.
         using var mutex = new Mutex(true, @"Local\WindowsScreenTime.Dashboard", out bool first);
@@ -88,7 +92,9 @@ internal static class Program
         if (page == "paused")
         {
             var p = new PausedWindow(store, "C:\\Program Files\\Discord\\Discord.exe", "Discord", "timer", 0, 45);
-            return Draw(p.Content as FrameworkElement, path, width, height, Theme.Window);
+            var overlay = (FrameworkElement)p.Content;
+            p.Content = null;
+            return Draw(overlay, path, width, height, Theme.Dark ? Theme.B("#2A2A2E") : Theme.B("#7A7F88"));
         }
         if (page is not null) main.ShowPage(page);
         if (date is not null) main.ShowDay(DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture));
