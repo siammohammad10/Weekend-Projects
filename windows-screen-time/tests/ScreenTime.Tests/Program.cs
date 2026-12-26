@@ -424,6 +424,20 @@ Test("writes a native host manifest Chrome can read", () =>
     Eq("chrome-extension://abc/", doc.RootElement.GetProperty("allowed_origins")[0].GetString(), "origin");
 });
 
+Test("keeps notification counts by app", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        store.RecordNotifications([(t0, "Discord", "Discord"), (t0.AddMinutes(1), "Discord", "Discord"), (t0.AddMinutes(2), "Microsoft.Outlook", "Outlook"), (t0.AddDays(1), "Discord", "Discord")]);
+        var n = store.Notifications(new DateOnly(2026, 12, 7));
+        Eq(2, n.Count, "apps");
+        Eq(("Discord", 2), n[0], "most first");
+        Eq(("Outlook", 1), n[1], "then the rest");
+    }
+    File.Delete(path);
+});
+
 // ---------- run ----------
 
 int failed = 0;

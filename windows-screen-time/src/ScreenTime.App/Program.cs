@@ -17,6 +17,18 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Started by Windows to serve the widget (only happens in the .msix package).
+        if (args.Contains("--widgets") || args.Contains("-Embedding"))
+        {
+            int code = 0;
+            // COM calls into the widget arrive on other threads, so serve it from a multithreaded apartment.
+            var t = new Thread(() => code = WidgetServer.Run());
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+            t.Join();
+            return code;
+        }
+
         string dbPath = Store.DefaultPath();
         string? render = null, page = null, appKey = null, theme = null, date = null;
         int width = 1120, height = 900;

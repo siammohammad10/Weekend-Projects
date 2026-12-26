@@ -52,11 +52,8 @@ Filename: "{app}\ScreenTime.exe"; Description: "Open Windows Screen Time"; Flags
 
 [Registry]
 ; The browser extension starts the tracker to report sites. The tracker also writes these itself.
-Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime"; ValueType: string; ValueName: ""; ValueData: "{app}\com.siammohammad10.screentime.json"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.screentime"; ValueType: string; ValueName: ""; ValueData: "{app}\com.siammohammad10.screentime.json"; Flags: uninsdeletekey
-
-[UninstallDelete]
-Type: files; Name: "{app}\com.siammohammad10.screentime.json"
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime"; ValueType: string; ValueName: ""; ValueData: "{localappdata}\WindowsScreenTime\com.siammohammad10.screentime.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.screentime"; ValueType: string; ValueName: ""; ValueData: "{localappdata}\WindowsScreenTime\com.siammohammad10.screentime.json"; Flags: uninsdeletekey
 
 [UninstallRun]
 Filename: "{app}\ScreenTime.Tracker.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated; RunOnceId: "QuitTracker"

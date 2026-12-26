@@ -39,6 +39,11 @@ internal static unsafe class Program
     static long _pausedShownAt;
 
     static long _exitAfter = -1, _startedAt;
+    static bool _packaged;
+#if WINDOWS10_0_19041_0_OR_GREATER
+    static long _lastNotificationPoll;
+    static readonly NotificationCounter Notifications = new();
+#endif
 
     [STAThread]
     static int Main(string[] args)
@@ -74,7 +79,10 @@ internal static unsafe class Program
         _today = _store.Today();
         _startedAt = Environment.TickCount64;
         ReloadSettings();
-        RegisterStartup();
+        _packaged = IsPackaged();
+        // In the .msix package, Windows starts the tracker through the package's startup task instead.
+        if (!_packaged) RegisterStartup();
+        CopyExtension();
         RegisterNativeHost();
 
         fixed (char* cls = "WindowsScreenTimeTracker")
@@ -176,6 +184,14 @@ internal static unsafe class Program
         if (tick - _lastSettingsCheck >= 3_000) { _lastSettingsCheck = tick; ReloadSettings(); }
 
         CheckPaused(app, now);
+#if WINDOWS10_0_19041_0_OR_GREATER
+        if (_packaged && tick - _lastNotificationPoll >= 10_000)
+        {
+            _lastNotificationPoll = tick;
+            Notifications.Poll();
+            try { _store.RecordNotifications(Notifications.Take()); } catch (Exception e) { Log(e); }
+        }
+#endif
         Gray.Set(_bedtime.Grayscale && _bedtime.IsActive(_store.Now()));
         _tray.SetToday(TodayTotal());
 
@@ -303,14 +319,17 @@ internal static unsafe class Program
         catch (Exception e) { Log(e); }
     }
 
-    // Lets the Chrome and Edge extension start this program to report sites.
+    // Lets the Chrome and Edge extension start this program to report sites. The manifest lives in the
+    // data folder, and in the package it points at the package's alias for this program.
     static void RegisterNativeHost()
     {
         try
         {
-            var dir = AppContext.BaseDirectory;
-            var manifest = Path.Combine(dir, NativeHost.Name + ".json");
-            File.WriteAllText(manifest, NativeHost.Manifest("ScreenTime.Tracker.exe", NativeHost.ExtensionIds));
+            string host = _packaged
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "ScreenTimeTracker.exe")
+                : Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "ScreenTime.Tracker.exe");
+            var manifest = Path.Combine(Store.DataFolder(), NativeHost.Name + ".json");
+            File.WriteAllText(manifest, NativeHost.Manifest(host, NativeHost.ExtensionIds));
             foreach (var browser in new[] { @"Software\Google\Chrome", @"Software\Microsoft\Edge" })
             {
                 using var key = Registry.CurrentUser.CreateSubKey($@"{browser}\NativeMessagingHosts\{NativeHost.Name}");
@@ -318,6 +337,34 @@ internal static unsafe class Program
             }
         }
         catch (Exception e) { Log(e); }
+    }
+
+    // Keeps a copy of the extension in the data folder, where Chrome's "Load unpacked" can always reach it.
+    static void CopyExtension()
+    {
+        try
+        {
+            var from = Path.Combine(AppContext.BaseDirectory, "extension");
+            if (!Directory.Exists(from)) return;
+            var to = Path.Combine(Store.DataFolder(), "extension");
+            foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(to, Path.GetRelativePath(from, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                if (!File.Exists(target) || File.GetLastWriteTimeUtc(target) != File.GetLastWriteTimeUtc(file) || new FileInfo(target).Length != new FileInfo(file).Length)
+                {
+                    File.Copy(file, target, true);
+                    File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(file));
+                }
+            }
+        }
+        catch (Exception e) { Log(e); }
+    }
+
+    static bool IsPackaged()
+    {
+        uint length = 0;
+        return GetCurrentPackageFullName(ref length, null) != 15700 /* APPMODEL_ERROR_NO_PACKAGE */;
     }
 
     static bool IsLocked()

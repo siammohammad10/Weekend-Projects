@@ -36,12 +36,14 @@ public sealed class Store : IDisposable
     readonly TimeZoneInfo _tz;
     readonly Dictionary<string, AppRow> _appsByKey = new(StringComparer.OrdinalIgnoreCase);
 
-    public static string DefaultPath()
+    public static string DataFolder()
     {
         var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsScreenTime");
         Directory.CreateDirectory(dir);
-        return Path.Combine(dir, "usage.db");
+        return dir;
     }
+
+    public static string DefaultPath() => Path.Combine(DataFolder(), "usage.db");
 
     public Store(string path, TimeZoneInfo? tz = null)
     {
@@ -78,6 +80,36 @@ public sealed class Store : IDisposable
                 _db.Execute("PRAGMA user_version = 2");
             });
         }
+        if (version < 3)
+        {
+            _db.Transaction(() =>
+            {
+                // Notifications seen in the Windows notification center (only in the .msix version).
+                _db.Execute("CREATE TABLE IF NOT EXISTS notifications (at INTEGER NOT NULL, app TEXT NOT NULL, name TEXT NOT NULL)");
+                _db.Execute("CREATE INDEX IF NOT EXISTS notifications_at ON notifications (at)");
+                _db.Execute("PRAGMA user_version = 3");
+            });
+        }
+    }
+
+    // ---------- notifications ----------
+
+    public void RecordNotifications(IEnumerable<(DateTimeOffset At, string App, string Name)> items)
+    {
+        var list = items.ToList();
+        if (list.Count == 0) return;
+        _db.Transaction(() =>
+        {
+            foreach (var (at, app, name) in list) _db.Execute("INSERT INTO notifications (at, app, name) VALUES (?, ?, ?)", at.ToUnixTimeSeconds(), app, name);
+        });
+    }
+
+    // Notifications on a day, by app name, most first.
+    public List<(string Name, int Count)> Notifications(DateOnly day)
+    {
+        long from = StartOf(day).ToUnixTimeSeconds(), to = StartOf(day.AddDays(1)).ToUnixTimeSeconds();
+        return _db.Query("SELECT name, COUNT(*) FROM notifications WHERE at >= ? AND at < ? GROUP BY app, name ORDER BY COUNT(*) DESC, name", from, to)
+            .Select(r => (r.Text(0), r.Int(1))).ToList();
     }
 
     // ---------- browsers ----------
@@ -373,6 +405,7 @@ public sealed class Store : IDisposable
         {
             _db.Execute("DELETE FROM usage");
             _db.Execute("DELETE FROM unlocks");
+            _db.Execute("DELETE FROM notifications");
         });
     }
 

@@ -108,6 +108,36 @@ internal sealed class ActivityPage(MainWindow main) : Page(main)
             Row(Stack(T(day.Unlocks.ToString(CultureInfo.CurrentCulture), 28, Theme.Bold), T(first, 13, Theme.Regular, Theme.Secondary))),
             Charts.Mini(day.UnlocksByHour, Theme.Accent).With(m => m.Margin = new Thickness(0, 14, 0, 0)),
             Caption("Unlocking the PC, waking it up, or the screen turning back on each count once.").With(c => c.Margin = new Thickness(0, 10, 0, 0)))));
+
+        var notes = Store.Notifications(_day);
+        if (notes.Count > 0 || Native.IsPackaged)
+        {
+            page.Children.Add(SectionLabel("Notifications"));
+            var card = Stack();
+            if (notes.Count > 0)
+            {
+                card.Children.Add(T(notes.Sum(n => n.Count).ToString(CultureInfo.CurrentCulture), 28, Theme.Bold));
+                card.Children.Add(T("notifications", 13, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(0, 0, 0, 10)));
+                int max = notes[0].Count;
+                foreach (var (name, count) in notes.Take(8))
+                {
+                    var bar = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Theme.Accent, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 8) };
+                    var host = new Grid();
+                    host.Children.Add(bar);
+                    host.SizeChanged += (_, e) => bar.Width = Math.Max(4, e.NewSize.Width * count / (double)max);
+                    card.Children.Add(Row(T(name, 14, Theme.Medium), T(count.ToString(CultureInfo.CurrentCulture), 14, Theme.Medium, Theme.Secondary)));
+                    card.Children.Add(host);
+                }
+            }
+            else if (!Native.NotificationAccessAllowed())
+            {
+                card.Children.Add(T("Count notifications", 15, Theme.SemiBold));
+                card.Children.Add(Caption("See which apps send you the most notifications. Windows asks you first; the app only counts them and never reads what they say."));
+                card.Children.Add(Btn("Allow", async () => { await Native.AskForNotificationAccess(); Main.Refresh(); }, Kind.Primary).With(b => b.Margin = new Thickness(0, 12, 0, 0)));
+            }
+            else card.Children.Add(T(_day == today ? "No notifications yet today." : "No notifications this day.", 14, Theme.Regular, Theme.Secondary));
+            page.Children.Add(Card(card));
+        }
     }
 
     void BuildWeek(StackPanel page, DateOnly today)
@@ -422,9 +452,14 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
         bool startup = Store.Setting("startup") != "0";
 
         page.Children.Add(SectionLabel("General"));
-        page.Children.Add(Card(Stack(
-            Row(Stack(T("Start with Windows", 15, Theme.SemiBold), T("Counting only happens while the tracker is running, so leave this on.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap)),
-                Switch(startup, on => { Store.SetSetting("startup", on ? "1" : "0"); Native.SetStartWithWindows(on); Main.Refresh(); }, "Start with Windows")))));
+        if (Native.IsPackaged)
+            page.Children.Add(Card(Stack(
+                T("Starts with Windows", 15, Theme.SemiBold),
+                T("Windows starts the tracker when you sign in. You can turn it off in Windows Settings → Apps → Startup.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap))));
+        else
+            page.Children.Add(Card(Stack(
+                Row(Stack(T("Start with Windows", 15, Theme.SemiBold), T("Counting only happens while the tracker is running, so leave this on.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap)),
+                    Switch(startup, on => { Store.SetSetting("startup", on ? "1" : "0"); Native.SetStartWithWindows(on); Main.Refresh(); }, "Start with Windows")))));
 
         page.Children.Add(SectionLabel("Websites"));
         page.Children.Add(Card(WebsitesCard()));
@@ -489,7 +524,8 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
             : Store.LastBrowserReport() is { } last
                 ? $"The extension last reported {Format.Duration((long)(DateTimeOffset.UtcNow - last).TotalSeconds)} ago. Open Chrome or Edge to count websites."
                 : "Not set up yet. Until it is, time in Chrome and Edge counts as the browser.";
-        var folder = System.IO.Path.Combine(AppContext.BaseDirectory, "extension");
+        // The tracker keeps a copy of the extension in the data folder, where Chrome can always open it.
+        var folder = System.IO.Path.Combine(Store.DataFolder(), "extension");
         var steps = Stack(
             T("Websites in Chrome and Edge", 15, Theme.SemiBold),
             T(status, 13, Theme.Regular, browsers.Count > 0 ? Theme.Accent : Theme.Secondary, TextWrapping.Wrap),

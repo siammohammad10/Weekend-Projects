@@ -183,6 +183,8 @@ internal static unsafe partial class Win32
     public static partial int GetApplicationUserModelId(IntPtr process, ref uint length, char* buffer);
     [LibraryImport("kernel32.dll")]
     public static partial uint GetTickCount();
+    [LibraryImport("kernel32.dll")]
+    public static partial int GetCurrentPackageFullName(ref uint length, char* buffer);
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial IntPtr CreateMutexW(IntPtr attributes, [MarshalAs(UnmanagedType.Bool)] bool owner, string name);
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]

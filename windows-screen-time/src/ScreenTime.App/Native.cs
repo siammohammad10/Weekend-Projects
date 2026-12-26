@@ -169,6 +169,39 @@ internal static partial class Native
         foreach (var h in TopWindowsOf(SameProgram(pid))) ShowWindow(h, 6 /* SW_MINIMIZE */);
     }
 
+    // ---------- the .msix package ----------
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetCurrentPackageFullName(ref uint length, IntPtr buffer);
+
+    public static bool IsPackaged
+    {
+        get { uint n = 0; return GetCurrentPackageFullName(ref n, IntPtr.Zero) != 15700; }
+    }
+
+    public static bool NotificationAccessAllowed()
+    {
+        try
+        {
+            return Windows.UI.Notifications.Management.UserNotificationListener.Current.GetAccessStatus()
+                == Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus.Allowed;
+        }
+        catch (Exception) { return false; }
+    }
+
+    public static async Task<bool> AskForNotificationAccess()
+    {
+        try
+        {
+            var status = await Windows.UI.Notifications.Management.UserNotificationListener.Current.RequestAccessAsync();
+            if (status == Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus.Allowed) return true;
+        }
+        catch (Exception) { }
+        // If Windows didn't ask, the switch is in Settings.
+        try { Process.Start(new ProcessStartInfo("ms-settings:privacy-notifications") { UseShellExecute = true }); } catch (Exception) { }
+        return false;
+    }
+
     // ---------- start with Windows ----------
 
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
