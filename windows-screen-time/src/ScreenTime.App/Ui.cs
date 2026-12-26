@@ -53,6 +53,7 @@ internal static class Ui
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        if (left is FrameworkElement l) l.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(left, 0);
         g.Children.Add(left);
         if (right is FrameworkElement fe)
