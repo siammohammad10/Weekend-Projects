@@ -19,6 +19,7 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -72,7 +73,8 @@ jobs:
           )
           foreach ($pg in $pages) {
             $file = "renders/$($pg[0])-$($pg[1]).png"
-            $proc = Start-Process -FilePath out/ScreenTime.exe -ArgumentList '--db', $fx, '--render', $file, '--page', $pg[0], '--theme', $pg[1] -PassThru -Wait
+            $proc = Start-Process -FilePath out/ScreenTime.exe -ArgumentList '--db', $fx, '--render', $file, '--page', $pg[0], '--theme', $pg[1] -PassThru
+            $proc.WaitForExit()
             if ($proc.ExitCode -ne 0 -or -not (Test-Path $file)) {
               if (Test-Path "$file.error.txt") { Get-Content "$file.error.txt" }
               throw "Drawing $file failed with code $($proc.ExitCode)"
@@ -111,7 +113,9 @@ jobs:
       - name: Install, check and uninstall
         run: |
           $setup = "dist/WindowsScreenTime-$env:VERSION-Setup.exe"
-          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          # Start-Process -Wait would also wait for the tracker that Setup starts, so wait for Setup alone.
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $p.WaitForExit()
           if ($p.ExitCode -ne 0) { throw "Setup failed with code $($p.ExitCode)" }
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Windows Screen Time'
           foreach ($f in 'ScreenTime.exe', 'ScreenTime.Tracker.exe', 'unins000.exe') { if (-not (Test-Path (Join-Path $app $f))) { throw "$f wasn't installed" } }
@@ -124,8 +128,10 @@ jobs:
           Start-Sleep -Seconds 3
           if (Get-Process -Name 'ScreenTime.Tracker' -ErrorAction SilentlyContinue) { throw "The tracker didn't quit when asked" }
           "The tracker quit when asked"
-          $u = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru -Wait
-          Start-Sleep -Seconds 3
+          $u = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru
+          $u.WaitForExit()
+          # The uninstaller hands over to a copy of itself, so wait for the files to go.
+          for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $app 'ScreenTime.exe')); $i++) { Start-Sleep -Seconds 1 }
           if (Test-Path (Join-Path $app 'ScreenTime.exe')) { throw "Uninstall left the app behind" }
           $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).WindowsScreenTime
           if ($run) { throw "Uninstall left the startup entry behind" }
