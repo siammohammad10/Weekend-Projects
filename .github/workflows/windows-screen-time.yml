@@ -61,7 +61,9 @@ jobs:
           if (-not $p.HasExited) { $p.Kill(); throw "The tracker didn't exit when asked" }
           if (-not (Test-Path $db)) { throw "The tracker didn't create its database" }
           "Tracker exited with code $($p.ExitCode) and created its database"
-          if (-not (Test-Path out/com.siammohammad10.screentime.json)) { throw "The tracker didn't write the browser extension's host manifest" }
+          $manifest = Join-Path $env:LOCALAPPDATA 'WindowsScreenTime\com.siammohammad10.screentime.json'
+          if (-not (Test-Path $manifest)) { throw "The tracker didn't write the browser extension's host manifest" }
+          "Host manifest: $(Get-Content $manifest -Raw)"
           $k = (Get-ItemProperty 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime').'(default)'
           if ($k -notlike '*com.siammohammad10.screentime.json') { throw "The Chrome host key is missing" }
           "Host manifest written and registered for Chrome: $k"
