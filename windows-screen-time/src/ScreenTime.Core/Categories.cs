@@ -1,0 +1,132 @@
+namespace ScreenTime.Core;
+
+public enum Category
+{
+    Other = 0,
+    Social,
+    Entertainment,
+    Games,
+    Productivity,
+    Creativity,
+    Education,
+    Browsing,
+    Utilities,
+}
+
+public static class Categories
+{
+    public static string Label(Category c) => c switch
+    {
+        Category.Social => "Social",
+        Category.Entertainment => "Entertainment",
+        Category.Games => "Games",
+        Category.Productivity => "Productivity",
+        Category.Creativity => "Creativity",
+        Category.Education => "Education",
+        Category.Browsing => "Web browsing",
+        Category.Utilities => "Utilities",
+        _ => "Other",
+    };
+
+    // A starting guess from the program's file name. People can change any app's category in the dashboard.
+    static readonly Dictionary<string, Category> ByExe = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Social and messaging
+        ["discord"] = Category.Social, ["slack"] = Category.Social, ["teams"] = Category.Social, ["ms-teams"] = Category.Social,
+        ["whatsapp"] = Category.Social, ["whatsapp.root"] = Category.Social, ["telegram"] = Category.Social,
+        ["signal"] = Category.Social, ["messenger"] = Category.Social, ["zoom"] = Category.Social,
+        ["skype"] = Category.Social, ["outlook"] = Category.Social, ["olk"] = Category.Social, ["thunderbird"] = Category.Social,
+        // Entertainment
+        ["spotify"] = Category.Entertainment, ["vlc"] = Category.Entertainment, ["netflix"] = Category.Entertainment,
+        ["primevideo"] = Category.Entertainment, ["disneyplus"] = Category.Entertainment, ["applemusic"] = Category.Entertainment,
+        ["appletv"] = Category.Entertainment, ["itunes"] = Category.Entertainment, ["mpc-hc64"] = Category.Entertainment,
+        ["mpv"] = Category.Entertainment, ["video.ui"] = Category.Entertainment, ["microsoft.media.player"] = Category.Entertainment,
+        ["obs64"] = Category.Entertainment, ["twitch"] = Category.Entertainment,
+        // Games and launchers
+        ["steam"] = Category.Games, ["steamwebhelper"] = Category.Games, ["epicgameslauncher"] = Category.Games,
+        ["battle.net"] = Category.Games, ["riotclientux"] = Category.Games, ["leagueclient"] = Category.Games,
+        ["league of legends"] = Category.Games, ["valorant"] = Category.Games, ["minecraft"] = Category.Games,
+        ["javaw"] = Category.Games, ["robloxplayerbeta"] = Category.Games, ["xboxpcapp"] = Category.Games,
+        ["gamebar"] = Category.Games, ["ea desktop"] = Category.Games, ["eadesktop"] = Category.Games,
+        // Productivity and engineering
+        ["winword"] = Category.Productivity, ["excel"] = Category.Productivity, ["powerpnt"] = Category.Productivity,
+        ["onenote"] = Category.Productivity, ["notion"] = Category.Productivity, ["obsidian"] = Category.Productivity,
+        ["code"] = Category.Productivity, ["devenv"] = Category.Productivity, ["rider64"] = Category.Productivity,
+        ["idea64"] = Category.Productivity, ["pycharm64"] = Category.Productivity, ["clion64"] = Category.Productivity,
+        ["windowsterminal"] = Category.Productivity, ["cmd"] = Category.Productivity, ["powershell"] = Category.Productivity,
+        ["pwsh"] = Category.Productivity, ["notepad"] = Category.Productivity, ["notepad++"] = Category.Productivity,
+        ["matlab"] = Category.Productivity, ["ltspice"] = Category.Productivity, ["xvii"] = Category.Productivity,
+        ["kicad"] = Category.Productivity, ["arduino ide"] = Category.Productivity, ["arduino"] = Category.Productivity,
+        ["quartus"] = Category.Productivity, ["vivado"] = Category.Productivity, ["multisim"] = Category.Productivity,
+        ["acrobat"] = Category.Productivity, ["acrord32"] = Category.Productivity, ["sumatrapdf"] = Category.Productivity,
+        ["claude"] = Category.Productivity, ["chatgpt"] = Category.Productivity,
+        // Creativity
+        ["photoshop"] = Category.Creativity, ["illustrator"] = Category.Creativity, ["afterfx"] = Category.Creativity,
+        ["adobe premiere pro"] = Category.Creativity, ["lightroom"] = Category.Creativity, ["figma"] = Category.Creativity,
+        ["blender"] = Category.Creativity, ["resolve"] = Category.Creativity, ["mspaint"] = Category.Creativity,
+        ["clipchamp"] = Category.Creativity, ["fusion360"] = Category.Creativity, ["solidworks"] = Category.Creativity,
+        ["sldworks"] = Category.Creativity, ["gimp-2.10"] = Category.Creativity, ["krita"] = Category.Creativity,
+        // Education
+        ["anki"] = Category.Education, ["duolingo"] = Category.Education, ["mathematica"] = Category.Education,
+        ["geogebra"] = Category.Education,
+        // Browsers
+        ["chrome"] = Category.Browsing, ["msedge"] = Category.Browsing, ["firefox"] = Category.Browsing,
+        ["brave"] = Category.Browsing, ["opera"] = Category.Browsing, ["vivaldi"] = Category.Browsing,
+        ["arc"] = Category.Browsing, ["zen"] = Category.Browsing,
+        // Utilities
+        ["explorer"] = Category.Utilities, ["systemsettings"] = Category.Utilities, ["taskmgr"] = Category.Utilities,
+        ["calculatorapp"] = Category.Utilities, ["calculator"] = Category.Utilities, ["snippingtool"] = Category.Utilities,
+        ["control"] = Category.Utilities, ["mmc"] = Category.Utilities, ["regedit"] = Category.Utilities,
+        ["7zfm"] = Category.Utilities, ["winrar"] = Category.Utilities,
+    };
+
+    public static Category Guess(string appKey)
+    {
+        var stem = Apps.FileStem(appKey);
+        if (ByExe.TryGetValue(stem, out var c)) return c;
+        // Packaged apps: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" -> look at the name part.
+        var lower = appKey.ToLowerInvariant();
+        if (lower.Contains("spotify")) return Category.Entertainment;
+        if (lower.Contains("whatsapp")) return Category.Social;
+        if (lower.Contains("calculator")) return Category.Utilities;
+        if (lower.Contains("xbox") || lower.Contains("minecraft")) return Category.Games;
+        if (lower.Contains("netflix") || lower.Contains("disney") || lower.Contains("primevideo")) return Category.Entertainment;
+        return Category.Other;
+    }
+}
+
+public static class Apps
+{
+    // "C:\Program Files\Google\Chrome\Application\chrome.exe" -> "chrome"
+    public static string FileStem(string appKey)
+    {
+        var s = appKey;
+        int bang = s.IndexOf('!');
+        if (bang >= 0) s = s[..bang];
+        int slash = Math.Max(s.LastIndexOf('\\'), s.LastIndexOf('/'));
+        if (slash >= 0) s = s[(slash + 1)..];
+        if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
+        return s;
+    }
+
+    // Programs that are part of Windows itself and are never paused or counted as an app.
+    static readonly HashSet<string> Shell = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "lockapp", "logonui", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp",
+        "searchui", "shellhost", "textinputhost", "dwm", "csrss", "winlogon", "consent", "screenclippinghost",
+        "widgets", "widgetboard", "applicationframehost",
+    };
+
+    public static bool IsWindowsShell(string appKey) => Shell.Contains(FileStem(appKey));
+
+    // Programs that are never paused by a timer or Focus mode, so you can always fix a mistake.
+    public static bool AlwaysAllowed(string appKey)
+    {
+        var stem = FileStem(appKey);
+        return IsWindowsShell(appKey)
+            || stem.Equals("explorer", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("taskmgr", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("systemsettings", StringComparison.OrdinalIgnoreCase)
+            || stem.StartsWith("ScreenTime", StringComparison.OrdinalIgnoreCase);
+    }
+}

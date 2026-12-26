@@ -1,0 +1,323 @@
+using ScreenTime.Core;
+
+if (args.Length == 2 && args[0] == "--fixture") return Fixture.Write(args[1]);
+
+// A small test runner with no packages, so the tests also run where NuGet can't be reached.
+// Run with: dotnet run --project tests/ScreenTime.Tests
+var tests = new List<(string Name, Action Body)>();
+void Test(string name, Action body) => tests.Add((name, body));
+
+static void Eq<T>(T expected, T actual, string what = "")
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new Exception($"{what} expected {expected}, got {actual}");
+}
+static void True(bool cond, string what) { if (!cond) throw new Exception(what); }
+
+var t0 = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero); // a Monday
+Sample S(int sec, string? app = "C:\\Apps\\code.exe", bool locked = false, bool display = true, int idle = 0, bool full = false, bool keepOn = false) =>
+    new(t0.AddSeconds(sec), app, app is null ? null : Apps.FileStem(app), locked, display, TimeSpan.FromSeconds(idle), full, keepOn);
+
+// ---------- counting ----------
+
+Test("counts seconds while you're using an app", () =>
+{
+    var c = new UsageCounter();
+    for (int s = 0; s <= 30; s++) c.Add(S(s));
+    var u = c.TakeUsage();
+    Eq(1, u.Count, "rows");
+    Eq(30, u[0].Seconds, "seconds");
+    Eq("code", u[0].AppName, "name");
+});
+
+Test("splits a stretch across minute boundaries", () =>
+{
+    var c = new UsageCounter();
+    for (int s = 50; s <= 70; s++) c.Add(S(s));
+    var u = c.TakeUsage();
+    Eq(2, u.Count, "rows");
+    Eq(10, u[0].Seconds, "first minute");
+    Eq(10, u[1].Seconds, "second minute");
+});
+
+Test("credits time to the app that was in front", () =>
+{
+    var c = new UsageCounter();
+    for (int s = 0; s <= 10; s++) c.Add(S(s));
+    for (int s = 11; s <= 30; s++) c.Add(S(s, "C:\\Apps\\chrome.exe"));
+    var u = c.TakeUsage().ToDictionary(x => x.AppName, x => x.Seconds);
+    Eq(11, u["code"], "code");
+    Eq(19, u["chrome"], "chrome");
+});
+
+Test("stops counting when the PC is locked or the screen is off", () =>
+{
+    var c = new UsageCounter();
+    for (int s = 0; s <= 10; s++) c.Add(S(s));
+    for (int s = 11; s <= 40; s++) c.Add(S(s, locked: true));
+    for (int s = 41; s <= 50; s++) c.Add(S(s, display: false));
+    Eq(11, c.TakeUsage().Sum(x => x.Seconds), "seconds");
+});
+
+Test("stops counting after five minutes with no input", () =>
+{
+    var c = new UsageCounter();
+    for (int s = 0; s <= 400; s++) c.Add(S(s, idle: s));
+    Eq(300, c.TakeUsage().Sum(x => x.Seconds), "seconds");
+});
+
+Test("keeps counting while a video keeps the screen on, or in full screen", () =>
+{
+    var c = new UsageCounter();
+    for (int s = 0; s <= 600; s++) c.Add(S(s, idle: 1000 + s, keepOn: true));
+    Eq(600, c.TakeUsage().Sum(x => x.Seconds), "video");
+    var f = new UsageCounter();
+    for (int s = 0; s <= 600; s++) f.Add(S(s, idle: 1000 + s, full: true));
+    Eq(600, f.TakeUsage().Sum(x => x.Seconds), "full screen");
+});
+
+Test("but not for hours with no input at all", () =>
+{
+    var c = new UsageCounter();
+    int start = (int)Rules.WatchingLimit.TotalSeconds;
+    for (int s = 0; s <= 60; s++) c.Add(S(s, idle: start + s, keepOn: true));
+    Eq(0, c.TakeUsage().Sum(x => x.Seconds), "seconds");
+});
+
+Test("doesn't count a sleep gap", () =>
+{
+    var c = new UsageCounter();
+    c.Add(S(0)); c.Add(S(1));
+    c.Add(S(3600)); c.Add(S(3601));
+    Eq(2, c.TakeUsage().Sum(x => x.Seconds), "seconds");
+});
+
+Test("doesn't count the desktop", () =>
+{
+    var c = new UsageCounter();
+    for (int s = 0; s <= 10; s++) c.Add(S(s, app: null));
+    Eq(0, c.TakeUsage().Count, "rows");
+});
+
+Test("counts unlocks, wake-ups and the screen coming back on", () =>
+{
+    var c = new UsageCounter();
+    c.Add(S(0)); c.Add(S(1));                     // tracker starts: not an unlock
+    c.Add(S(2, locked: true)); c.Add(S(3, locked: true));
+    c.Add(S(4));                                   // unlock 1
+    c.Add(S(5, display: false)); c.Add(S(6));      // screen back on: 2
+    c.Add(S(5000));                                // woke from sleep: 3
+    var u = c.TakeUnlocks();
+    Eq(3, u.Count, "unlocks");
+    Eq(t0.AddSeconds(4), u[0], "first");
+    Eq(0, c.TakeUnlocks().Count, "taken");
+});
+
+Test("carries fractions of a second over", () =>
+{
+    var c = new UsageCounter();
+    var at = t0;
+    for (int i = 0; i <= 5; i++) { c.Add(new Sample(at, "a.exe", "a", false, true, TimeSpan.Zero, false, false)); at = at.AddMilliseconds(500); }
+    Eq(2, c.TakeUsage().Sum(x => x.Seconds), "first take");
+    c.Add(new Sample(at, "a.exe", "a", false, true, TimeSpan.Zero, false, false));
+    Eq(1, c.TakeUsage().Sum(x => x.Seconds), "second take");
+});
+
+// ---------- rules ----------
+
+Test("bedtime windows cross midnight", () =>
+{
+    var w = new Window(new TimeOnly(22, 30), new TimeOnly(7, 0), Days.Weekdays);
+    True(w.IsActive(new DateTime(2026, 12, 7, 23, 0, 0)), "Monday night");
+    True(w.IsActive(new DateTime(2026, 12, 8, 6, 59, 0)), "Tuesday morning, from Monday");
+    True(!w.IsActive(new DateTime(2026, 12, 8, 7, 0, 0)), "ends at 7");
+    True(!w.IsActive(new DateTime(2026, 12, 7, 6, 0, 0)), "Monday morning belongs to Sunday night");
+    True(w.IsActive(new DateTime(2026, 12, 12, 6, 0, 0)), "Saturday morning belongs to Friday night");
+    True(!w.IsActive(new DateTime(2026, 12, 12, 23, 0, 0)), "Saturday night is off");
+    var day = new Window(new TimeOnly(9, 0), new TimeOnly(17, 0), Days.Every);
+    True(day.IsActive(new DateTime(2026, 12, 7, 12, 0, 0)), "daytime window");
+    True(!day.IsActive(new DateTime(2026, 12, 7, 18, 0, 0)), "after it");
+});
+
+Test("timers pause an app once its time is used up", () =>
+{
+    var timer = new AppTimer("C:\\Apps\\discord.exe", 30);
+    var focus = FocusSettings.Default;
+    Eq(PauseReason.None, Pausing.Check(timer.AppKey, 29 * 60 + 59, timer, focus, t0), "just under");
+    Eq(PauseReason.Timer, Pausing.Check(timer.AppKey, 30 * 60, timer, focus, t0), "used up");
+    Eq(PauseReason.None, Pausing.Check(timer.AppKey, 99999, null, focus, t0), "no timer");
+});
+
+Test("Focus mode pauses its apps, except during a break", () =>
+{
+    var apps = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "C:\\Apps\\Discord.exe" };
+    var focus = new FocusSettings(true, null, null, apps);
+    Eq(PauseReason.Focus, Pausing.Check("c:\\apps\\discord.exe", 0, null, focus, t0), "in focus");
+    Eq(PauseReason.None, Pausing.Check("c:\\apps\\code.exe", 0, null, focus, t0), "other app");
+    var onBreak = focus with { BreakUntil = t0.AddMinutes(5) };
+    Eq(PauseReason.None, Pausing.Check("c:\\apps\\discord.exe", 0, null, onBreak, t0), "on a break");
+    Eq(PauseReason.Focus, Pausing.Check("c:\\apps\\discord.exe", 0, null, onBreak, t0.AddMinutes(6)), "break over");
+    var ended = focus with { Until = t0 };
+    Eq(PauseReason.None, Pausing.Check("c:\\apps\\discord.exe", 0, null, ended, t0), "until has passed");
+});
+
+Test("Windows itself and this app are never paused", () =>
+{
+    var timer = new AppTimer("C:\\Windows\\explorer.exe", 1);
+    Eq(PauseReason.None, Pausing.Check(timer.AppKey, 9999, timer, FocusSettings.Default, t0), "explorer");
+    Eq(PauseReason.None, Pausing.Check("C:\\x\\ScreenTime.exe", 9999, timer with { AppKey = "C:\\x\\ScreenTime.exe" }, FocusSettings.Default, t0), "itself");
+});
+
+Test("guesses categories from the program name", () =>
+{
+    Eq(Category.Browsing, Categories.Guess("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"), "chrome");
+    Eq(Category.Social, Categories.Guess("C:\\Users\\m\\AppData\\Local\\Discord\\app-1.0\\Discord.exe"), "discord");
+    Eq(Category.Utilities, Categories.Guess("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), "packaged calculator");
+    Eq(Category.Other, Categories.Guess("C:\\x\\something.exe"), "unknown");
+});
+
+Test("formats durations like the dashboard shows them", () =>
+{
+    Eq("0 m", Format.Duration(0), "zero");
+    Eq("40 s", Format.Duration(40), "seconds");
+    Eq("35 m", Format.Duration(35 * 60 + 20), "minutes");
+    Eq("4 h 12 m", Format.Duration(4 * 3600 + 12 * 60), "hours");
+    Eq("2 h", Format.Duration(7200), "whole hours");
+});
+
+// ---------- storage ----------
+
+string TempDb() => Path.Combine(Path.GetTempPath(), $"st-test-{Guid.NewGuid():N}.db");
+var chicago = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
+
+Test("saves usage and adds up a day by hour, app and category", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        // 9:00 to 9:10 local on Dec 7 is 15:00 UTC.
+        var c = new UsageCounter();
+        for (int s = 0; s < 600; s++) c.Add(S(s));
+        for (int s = 600; s <= 900; s++) c.Add(S(s, "C:\\Apps\\chrome.exe"));
+        store.Record(c.TakeUsage(), [t0]);
+        var day = store.Day(new DateOnly(2026, 12, 7));
+        Eq(900L, day.TotalSeconds, "total");
+        Eq("code", day.Apps[0].App.Name, "top app");
+        Eq(600L, day.Apps[0].Seconds, "top app time");
+        Eq(600L, day.HourByCategory[9, (int)Category.Productivity], "9 am productivity");
+        Eq(300L, day.ByCategory[Category.Browsing], "browsing");
+        Eq(1, day.Unlocks, "unlocks");
+        Eq(9, day.FirstUnlock!.Value.Hour, "first unlock hour");
+        Eq(0L, store.Day(new DateOnly(2026, 12, 8)).TotalSeconds, "next day empty");
+        Eq(600L, store.UsedSeconds("C:\\Apps\\CODE.exe", new DateOnly(2026, 12, 7)), "used, any case");
+    }
+    File.Delete(path);
+});
+
+Test("never stores more than 60 seconds in a minute", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        var m = t0.ToUnixTimeSeconds() / 60;
+        store.Record([new MinuteUsage(m, "a.exe", "a", 50)], []);
+        store.Record([new MinuteUsage(m, "a.exe", "a", 50)], []);
+        Eq(60L, store.TotalSeconds(new DateOnly(2026, 12, 7)), "capped");
+    }
+    File.Delete(path);
+});
+
+Test("days follow local midnight, including daylight saving changes", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        // Nov 1 2026 is 25 hours long in Chicago.
+        var start = store.StartOf(new DateOnly(2026, 11, 1));
+        var end = store.StartOf(new DateOnly(2026, 11, 2));
+        Eq(25.0, (end - start).TotalHours, "fall back day");
+        Eq(new DateTimeOffset(2026, 11, 1, 5, 0, 0, TimeSpan.Zero), start, "starts at 05:00 UTC");
+    }
+    File.Delete(path);
+});
+
+Test("adds up a week and a daily average", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        var monday = new DateOnly(2026, 12, 7);
+        for (int d = 0; d < 7; d++)
+        {
+            var noon = store.StartOf(monday.AddDays(d)).AddHours(12);
+            var rows = Enumerable.Range(0, d + 1).Select(i => new MinuteUsage(noon.ToUnixTimeSeconds() / 60 + i, "C:\\g\\steam.exe", "Steam", 60)).ToList();
+            store.Record(rows, []);
+        }
+        var week = store.Week(monday);
+        Eq(60L, week.DayTotals[0], "Monday");
+        Eq(420L, week.DayTotals[6], "Sunday");
+        Eq(28L * 60, week.TotalSeconds, "total");
+        Eq(Category.Games, week.Apps[0].App.Category, "category");
+        Eq((60L + 120 + 180 + 240 + 300 + 360 + 420) / 7, store.DailyAverage(monday.AddDays(7)), "average");
+    }
+    File.Delete(path);
+});
+
+Test("keeps timers, bedtime, focus apps and category changes", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        store.SetTimer("C:\\Apps\\Discord.exe", 45);
+        store.SetTimer("C:\\Apps\\steam.exe", 60);
+        store.SetTimer("C:\\Apps\\steam.exe", null);
+        var timers = store.Timers();
+        Eq(1, timers.Count, "timers");
+        Eq(45, timers[0].MinutesPerDay, "minutes");
+
+        Eq(false, store.Bedtime().Enabled, "bedtime off by default");
+        store.SetBedtime(new BedtimeSettings(true, new Window(new TimeOnly(22, 15), new TimeOnly(6, 45), Days.Weekdays), false));
+        var b = store.Bedtime();
+        Eq(true, b.Enabled, "on");
+        Eq(new TimeOnly(22, 15), b.Window.Start, "start");
+        Eq(Days.Weekdays, b.Window.Days, "days");
+        Eq(false, b.Grayscale, "grayscale");
+
+        store.SetFocusApp("C:\\Apps\\Discord.exe", true);
+        store.SetFocus(true, null, t0.AddMinutes(5));
+        var f = store.Focus();
+        True(f.On && f.Apps.Contains("c:\\apps\\discord.exe"), "focus app kept");
+        Eq(t0.AddMinutes(5), f.BreakUntil!.Value, "break");
+
+        store.SetCategory("C:\\Apps\\Discord.exe", Category.Productivity);
+        Eq(Category.Productivity, store.FindApp("C:\\Apps\\Discord.exe")!.Category, "category override");
+        store.SetCategory("C:\\Apps\\Discord.exe", null);
+        Eq(Category.Social, store.FindApp("C:\\Apps\\Discord.exe")!.Category, "back to the guess");
+    }
+    File.Delete(path);
+});
+
+Test("notices writes from another connection", () =>
+{
+    var path = TempDb();
+    using (var a = new Store(path, chicago))
+    using (var b = new Store(path, chicago))
+    {
+        long before = a.DataVersion;
+        b.SetTimer("x.exe", 10);
+        True(a.DataVersion != before, "data_version changed");
+        Eq(1, a.Timers().Count, "sees the timer");
+    }
+    File.Delete(path);
+});
+
+// ---------- run ----------
+
+int failed = 0;
+foreach (var (name, body) in tests)
+{
+    try { body(); Console.WriteLine($"ok    {name}"); }
+    catch (Exception e) { failed++; Console.WriteLine($"FAIL  {name}\n      {e.Message}"); }
+}
+Console.WriteLine($"\n{tests.Count - failed} passed, {failed} failed");
+return failed == 0 ? 0 : 1;

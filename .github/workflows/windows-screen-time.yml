@@ -1,0 +1,100 @@
+name: Windows Screen Time
+
+# Builds the Windows screen time app on a Windows machine whenever it changes: runs the tests,
+# compiles the tracker ahead of time, measures how much memory it uses, draws each dashboard page
+# to an image from made-up test data, and keeps a zip of the app to try.
+on:
+  push:
+    paths:
+      - 'windows-screen-time/**'
+      - '.github/workflows/windows-screen-time.yml'
+  pull_request:
+    paths:
+      - 'windows-screen-time/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows-screen-time
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run the tests
+        run: dotnet run --project tests/ScreenTime.Tests -c Release
+
+      - name: Build the tracker (Native AOT)
+        run: dotnet publish src/ScreenTime.Tracker -c Release -r win-x64 -o out
+
+      - name: Build the dashboard
+        run: dotnet publish src/ScreenTime.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
+
+      - name: File sizes
+        run: Get-ChildItem out -File | Sort-Object Length -Descending | Format-Table Name, @{n='MB';e={[math]::Round($_.Length/1MB,2)}}
+
+      - name: Run the tracker and measure its memory
+        run: |
+          $db = Join-Path $env:RUNNER_TEMP 'smoke.db'
+          $p = Start-Process -FilePath out/ScreenTime.Tracker.exe -ArgumentList '--db', $db, '--exit-after', '25' -PassThru
+          Start-Sleep -Seconds 15
+          $p.Refresh()
+          if ($p.HasExited) { throw "The tracker exited early with code $($p.ExitCode)" }
+          "Tracker memory after 15 s: working set {0:N1} MB, private {1:N1} MB" -f ($p.WorkingSet64/1MB), ($p.PrivateMemorySize64/1MB)
+          $p.WaitForExit(30000) | Out-Null
+          if (-not $p.HasExited) { $p.Kill(); throw "The tracker didn't exit when asked" }
+          if (-not (Test-Path $db)) { throw "The tracker didn't create its database" }
+          "Tracker exited with code $($p.ExitCode) and created its database"
+
+      - name: Make test data and draw each page
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fixture.db'
+          dotnet run --project tests/ScreenTime.Tests -c Release -- --fixture $fx
+          New-Item -ItemType Directory -Force renders | Out-Null
+          $pages = @(
+            @('activity', 'light'), @('activity', 'dark'), @('week', 'light'), @('timers', 'light'),
+            @('bedtime', 'light'), @('focus', 'dark'), @('settings', 'light'), @('paused', 'light')
+          )
+          foreach ($pg in $pages) {
+            $file = "renders/$($pg[0])-$($pg[1]).png"
+            $proc = Start-Process -FilePath out/ScreenTime.exe -ArgumentList '--db', $fx, '--render', $file, '--page', $pg[0], '--theme', $pg[1] -PassThru -Wait
+            if ($proc.ExitCode -ne 0 -or -not (Test-Path $file)) { throw "Drawing $file failed with code $($proc.ExitCode)" }
+          }
+          Get-ChildItem renders | Format-Table Name, Length
+
+      - name: Measure the dashboard's memory
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fixture.db'
+          $p = Start-Process -FilePath out/ScreenTime.exe -ArgumentList '--db', $fx -PassThru
+          Start-Sleep -Seconds 12
+          $p.Refresh()
+          if ($p.HasExited) { throw "The dashboard exited early with code $($p.ExitCode)" }
+          "Dashboard memory with the window open: working set {0:N1} MB, private {1:N1} MB" -f ($p.WorkingSet64/1MB), ($p.PrivateMemorySize64/1MB)
+          Stop-Process -Id $p.Id -Force
+          Get-Process -Name 'ScreenTime.Tracker' -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Print the drawings for review
+        run: |
+          foreach ($f in Get-ChildItem renders/*.png) {
+            "BEGIN-RENDER $($f.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+            "END-RENDER"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-screen-time
+          path: |
+            windows-screen-time/out/ScreenTime.exe
+            windows-screen-time/out/ScreenTime.Tracker.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-screen-time-renders
+          path: windows-screen-time/renders/*.png

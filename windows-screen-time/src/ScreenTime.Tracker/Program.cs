@@ -1,0 +1,308 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using ScreenTime.Core;
+using static ScreenTime.Tracker.Win32;
+
+namespace ScreenTime.Tracker;
+
+// The part that always runs: a tray icon and a hidden window that wakes once a second, looks at
+// which app is in front, and saves what it counted about every 30 seconds. It has no visible window
+// of its own, so it stays small. The dashboard (ScreenTime.exe) is a separate program that only runs
+// while it's open, or briefly to show the "App paused" screen.
+internal static unsafe class Program
+{
+    const uint TrayMessage = WM_APP + 1;
+    const nuint TickTimer = 1;
+    const int CmdOpen = 1, CmdQuit = 2;
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string RunValue = "WindowsScreenTime";
+
+    static IntPtr _hwnd;
+    static uint _taskbarCreated;
+    static Store _store = null!;
+    static readonly UsageCounter Counter = new();
+    static Tray _tray = null!;
+
+    static bool _locked, _displayOn = true;
+    static long _lastSave, _lastSettingsCheck, _dataVersion = -1;
+    static DateOnly _today;
+    static readonly Dictionary<string, long> SavedToday = new(StringComparer.OrdinalIgnoreCase);
+
+    static Dictionary<string, AppTimer> _timers = new(StringComparer.OrdinalIgnoreCase);
+    static FocusSettings _focus = FocusSettings.Default;
+    static BedtimeSettings _bedtime = BedtimeSettings.Default;
+    static readonly Grayscale Gray = new();
+
+    static Process? _pausedScreen;
+    static string? _pausedFor;
+    static long _pausedShownAt;
+
+    static long _exitAfter = -1, _startedAt;
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        string dbPath = Store.DefaultPath();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--db" && i + 1 < args.Length) dbPath = args[++i];
+            else if (args[i] == "--exit-after" && i + 1 < args.Length) _exitAfter = long.Parse(args[++i]) * 1000;
+        }
+
+        // One tracker per user.
+        CreateMutexW(IntPtr.Zero, true, @"Local\WindowsScreenTime.Tracker");
+        if (Marshal.GetLastPInvokeError() == 183 /* ERROR_ALREADY_EXISTS */) return 0;
+
+        _store = new Store(dbPath);
+        _today = _store.Today();
+        _startedAt = Environment.TickCount64;
+        ReloadSettings();
+        RegisterStartup();
+
+        fixed (char* cls = "WindowsScreenTimeTracker")
+        {
+            var wc = new WNDCLASSEXW
+            {
+                cbSize = (uint)sizeof(WNDCLASSEXW),
+                lpfnWndProc = &WndProc,
+                hInstance = GetModuleHandleW(null),
+                lpszClassName = cls,
+            };
+            RegisterClassExW(wc);
+        }
+        _hwnd = CreateWindowExW(0, "WindowsScreenTimeTracker", "Windows Screen Time", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
+        if (_hwnd == IntPtr.Zero) return 1;
+
+        WTSRegisterSessionNotification(_hwnd, 0);
+        RegisterPowerSettingNotification(_hwnd, GUID_CONSOLE_DISPLAY_STATE, 0);
+        _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+        _locked = IsLocked();
+
+        _tray = new Tray(_hwnd, TrayMessage);
+        _tray.Add();
+        SetTimer(_hwnd, TickTimer, 1000, IntPtr.Zero);
+        Tick();
+
+        while (GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
+        {
+            TranslateMessage(msg);
+            DispatchMessageW(msg);
+        }
+        Shutdown();
+        return 0;
+    }
+
+    [UnmanagedCallersOnly]
+    static IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            switch (msg)
+            {
+                case WM_TIMER:
+                    Tick();
+                    return IntPtr.Zero;
+                case WM_WTSSESSION_CHANGE:
+                    if ((int)wParam == WTS_SESSION_LOCK) { _locked = true; Tick(); Save(); }
+                    else if ((int)wParam == WTS_SESSION_UNLOCK) { _locked = false; Tick(); }
+                    return IntPtr.Zero;
+                case WM_POWERBROADCAST:
+                    if ((int)wParam == PBT_POWERSETTINGCHANGE)
+                    {
+                        var s = (POWERBROADCAST_SETTING*)lParam;
+                        if (s->PowerSetting == GUID_CONSOLE_DISPLAY_STATE) { _displayOn = s->Data != 0; Tick(); }
+                    }
+                    else if ((int)wParam == PBT_APMSUSPEND) { Tick(); Save(); }
+                    return 1;
+                case WM_QUERYENDSESSION:
+                    Tick();
+                    Save();
+                    return 1;
+                case WM_ENDSESSION:
+                    if (wParam != IntPtr.Zero) Shutdown();
+                    return IntPtr.Zero;
+                case TrayMessage:
+                    int ev = (int)(lParam & 0xFFFF);
+                    if (ev == WM_LBUTTONUP) OpenDashboard();
+                    else if (ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU) ShowMenu();
+                    return IntPtr.Zero;
+                case WM_DESTROY:
+                    PostQuitMessage(0);
+                    return IntPtr.Zero;
+            }
+            if (msg == _taskbarCreated && _taskbarCreated != 0) { _tray.Add(); return IntPtr.Zero; }
+        }
+        catch (Exception e) { Log(e); }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    // ---------- every second ----------
+
+    static void Tick()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var app = Foreground.Current(out var hwnd);
+        var input = new LASTINPUTINFO { cbSize = (uint)sizeof(LASTINPUTINFO) };
+        uint idleMs = GetLastInputInfo(ref input) ? unchecked(GetTickCount() - input.dwTime) : 0;
+        CallNtPowerInformation(16 /* SystemExecutionState */, IntPtr.Zero, 0, out uint state, 4);
+
+        Counter.Add(new Sample(now, app?.Key, app?.Name, _locked, _displayOn, TimeSpan.FromMilliseconds(idleMs),
+            Foreground.IsFullscreen(hwnd), (state & 0x2 /* ES_DISPLAY_REQUIRED */) != 0));
+
+        long tick = Environment.TickCount64;
+        if (_store.Today() != _today) { Save(); _today = _store.Today(); SavedToday.Clear(); }
+        if (tick - _lastSave >= 30_000) Save();
+        if (tick - _lastSettingsCheck >= 3_000) { _lastSettingsCheck = tick; ReloadSettings(); }
+
+        CheckPaused(app, now);
+        Gray.Set(_bedtime.Grayscale && _bedtime.IsActive(_store.Now()));
+        _tray.SetToday(TodayTotal());
+
+        if (_exitAfter >= 0 && tick - _startedAt >= _exitAfter) DestroyWindow(_hwnd);
+    }
+
+    static void Save()
+    {
+        _lastSave = Environment.TickCount64;
+        var usage = Counter.TakeUsage();
+        var unlocks = Counter.TakeUnlocks();
+        try { _store.Record(usage, unlocks); }
+        catch (Exception e) { Log(e); return; }
+        // What was just saved is no longer pending, so read the totals again from the file next time.
+        foreach (var u in usage) SavedToday.Remove(u.AppKey);
+        _todayCacheAt = -1;
+    }
+
+    static long UsedToday(string key)
+    {
+        if (!SavedToday.TryGetValue(key, out var saved))
+        {
+            saved = _store.UsedSeconds(key, _today);
+            SavedToday[key] = saved;
+        }
+        return saved + (long)Counter.Pending(key);
+    }
+
+    static long _todayCache, _todayCacheAt = -1;
+    static long TodayTotal()
+    {
+        long tick = Environment.TickCount64;
+        if (_todayCacheAt < 0 || tick - _todayCacheAt > 30_000) { _todayCache = _store.TotalSeconds(_today); _todayCacheAt = tick; }
+        return _todayCache + (long)Counter.PendingTotal();
+    }
+
+    static void ReloadSettings()
+    {
+        long v = _store.DataVersion;
+        if (v == _dataVersion) return;
+        _dataVersion = v;
+        _timers = _store.Timers().ToDictionary(t => t.AppKey, StringComparer.OrdinalIgnoreCase);
+        _focus = _store.Focus();
+        _bedtime = _store.Bedtime();
+    }
+
+    // ---------- timers and Focus mode ----------
+
+    static void CheckPaused(ForegroundApp? app, DateTimeOffset now)
+    {
+        bool screenOpen = _pausedScreen is { HasExited: false };
+        if (app is null || _locked) return;
+        _timers.TryGetValue(app.Key, out var timer);
+        var reason = timer is null && !_focus.IsActive(now) ? PauseReason.None
+            : Pausing.Check(app.Key, timer is null ? 0 : UsedToday(app.Key), timer, _focus, now);
+        if (reason == PauseReason.None) return;
+        if (screenOpen) return;
+        // Don't flash it again straight away if it was just closed.
+        if (_pausedFor == app.Key && Environment.TickCount64 - _pausedShownAt < 1500) return;
+
+        var exe = Path.Combine(AppContext.BaseDirectory, "ScreenTime.exe");
+        if (!File.Exists(exe)) return;
+        try
+        {
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+            psi.ArgumentList.Add("--paused");
+            psi.ArgumentList.Add(app.Key);
+            psi.ArgumentList.Add(app.Name);
+            psi.ArgumentList.Add(reason == PauseReason.Focus ? "focus" : "timer");
+            psi.ArgumentList.Add(app.Pid.ToString());
+            psi.ArgumentList.Add(timer?.MinutesPerDay.ToString() ?? "0");
+            _pausedScreen = Process.Start(psi);
+            _pausedFor = app.Key;
+            _pausedShownAt = Environment.TickCount64;
+        }
+        catch (Exception e) { Log(e); }
+    }
+
+    // ---------- tray ----------
+
+    static void ShowMenu()
+    {
+        var menu = CreatePopupMenu();
+        AppendMenuW(menu, MF_STRING, CmdOpen, "Open Screen Time");
+        AppendMenuW(menu, MF_SEPARATOR, 0, null);
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, $"Today: {Format.Duration(TodayTotal())}");
+        AppendMenuW(menu, MF_SEPARATOR, 0, null);
+        AppendMenuW(menu, MF_STRING, CmdQuit, "Quit");
+        GetCursorPos(out var p);
+        SetForegroundWindow(_hwnd);
+        int cmd = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, p.X, p.Y, 0, _hwnd, IntPtr.Zero);
+        DestroyMenu(menu);
+        if (cmd == CmdOpen) OpenDashboard();
+        else if (cmd == CmdQuit) DestroyWindow(_hwnd);
+    }
+
+    static void OpenDashboard()
+    {
+        var exe = Path.Combine(AppContext.BaseDirectory, "ScreenTime.exe");
+        if (!File.Exists(exe)) return;
+        try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false }); }
+        catch (Exception e) { Log(e); }
+    }
+
+    // ---------- start, stop ----------
+
+    static void RegisterStartup()
+    {
+        // On by default; the dashboard's settings can turn it off.
+        if (_store.Setting("startup") == "0") return;
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            var exe = Environment.ProcessPath;
+            if (exe is not null) key.SetValue(RunValue, $"\"{exe}\"");
+        }
+        catch (Exception e) { Log(e); }
+    }
+
+    static bool IsLocked()
+    {
+        var desk = OpenInputDesktop(0, false, 0x0100 /* DESKTOP_SWITCHDESKTOP */);
+        if (desk == IntPtr.Zero) return true;
+        CloseDesktop(desk);
+        return false;
+    }
+
+    static bool _shutDown;
+    static void Shutdown()
+    {
+        if (_shutDown) return;
+        _shutDown = true;
+        try { Tick(); } catch (Exception) { }
+        Save();
+        Gray.Set(false);
+        _tray.Remove();
+        _store.Dispose();
+    }
+
+    static void Log(Exception e)
+    {
+        try
+        {
+            var path = Path.Combine(Path.GetDirectoryName(Store.DefaultPath())!, "tracker.log");
+            if (File.Exists(path) && new FileInfo(path).Length > 256 * 1024) File.Delete(path);
+            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {e}\n");
+        }
+        catch (Exception) { }
+    }
+}

@@ -1,0 +1,305 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
+using Path = System.Windows.Shapes.Path;
+
+namespace ScreenTime.App;
+
+// Small builders for the controls the pages use, so the whole UI is plain C# with no XAML files.
+internal static class Ui
+{
+    public static TextBlock T(string text, double size = 14, FontWeight? weight = null, Brush? color = null, TextWrapping wrap = TextWrapping.NoWrap) =>
+        new()
+        {
+            Text = text,
+            FontFamily = Theme.Font,
+            FontSize = size,
+            FontWeight = weight ?? Theme.Regular,
+            Foreground = color ?? Theme.Text,
+            TextWrapping = wrap,
+            TextTrimming = wrap == TextWrapping.NoWrap ? TextTrimming.CharacterEllipsis : TextTrimming.None,
+        };
+
+    public static TextBlock Title(string text) => T(text, 28, Theme.Bold).With(t => t.Margin = new Thickness(0, 0, 0, 4));
+    public static TextBlock Caption(string text) => T(text, 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap);
+    public static TextBlock SectionLabel(string text) => T(text, 13, Theme.SemiBold, Theme.Secondary).With(t => t.Margin = new Thickness(4, 22, 0, 8));
+
+    public static T With<T>(this T element, Action<T> setup) { setup(element); return element; }
+
+    public static Border Card(UIElement child, double pad = 18) => new()
+    {
+        Background = Theme.Card,
+        CornerRadius = new CornerRadius(14),
+        Padding = new Thickness(pad),
+        Child = child,
+        Effect = Theme.Dark ? null : new DropShadowEffect { BlurRadius = 18, ShadowDepth = 1, Direction = 270, Opacity = 0.05, Color = Colors.Black },
+    };
+
+    public static StackPanel Stack(params UIElement[] children) => Stack(Orientation.Vertical, children);
+    public static StackPanel Stack(Orientation o, params UIElement[] children)
+    {
+        var s = new StackPanel { Orientation = o };
+        foreach (var c in children) s.Children.Add(c);
+        return s;
+    }
+
+    // A row with something on the left that takes the space and something on the right.
+    public static Grid Row(UIElement left, UIElement? right = null, double gap = 12)
+    {
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(left, 0);
+        g.Children.Add(left);
+        if (right is FrameworkElement fe)
+        {
+            fe.Margin = new Thickness(gap, 0, 0, 0);
+            fe.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(fe, 1);
+            g.Children.Add(fe);
+        }
+        return g;
+    }
+
+    public static Rectangle Divider(double left = 0) => new() { Height = 1, Fill = Theme.Separator, Margin = new Thickness(left, 10, 0, 10) };
+
+    // ---------- buttons ----------
+
+    static readonly Dictionary<string, ControlTemplate> Templates = [];
+
+    static ControlTemplate ButtonTemplate(double radius)
+    {
+        var key = $"button{radius}{Theme.Dark}";
+        if (Templates.TryGetValue(key, out var t)) return t;
+        t = (ControlTemplate)XamlReader.Parse($"""
+            <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+              <Border x:Name="b" Background="{"{"}TemplateBinding Background{"}"}" CornerRadius="{radius}"
+                      Padding="{"{"}TemplateBinding Padding{"}"}" BorderThickness="2" BorderBrush="Transparent">
+                <ContentPresenter HorizontalAlignment="{"{"}TemplateBinding HorizontalContentAlignment{"}"}" VerticalAlignment="Center"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.82"/></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.66"/></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{((SolidColorBrush)Theme.Accent).Color}"/></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+            """);
+        Templates[key] = t;
+        return t;
+    }
+
+    public enum Kind { Primary, Secondary, Plain, Danger }
+
+    public static Button Btn(string text, Action onClick, Kind kind = Kind.Secondary, double size = 14)
+    {
+        var b = new Button
+        {
+            Template = ButtonTemplate(999),
+            Content = T(text, size, Theme.SemiBold, kind switch
+            {
+                Kind.Primary => Theme.AccentText,
+                Kind.Danger => Theme.Danger,
+                Kind.Plain => Theme.Accent,
+                _ => Theme.Text,
+            }),
+            Background = kind switch { Kind.Primary => Theme.Accent, Kind.Plain => Brushes.Transparent, _ => Theme.Fill },
+            Padding = kind == Kind.Plain ? new Thickness(6, 4, 6, 4) : new Thickness(18, 8, 18, 8),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            FocusVisualStyle = null,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    // A full-width clickable row, like the rows in iOS Settings.
+    public static Button RowButton(UIElement content, Action onClick, bool selected = false)
+    {
+        var b = new Button
+        {
+            Template = ButtonTemplate(10),
+            Content = content,
+            Background = selected ? Theme.Selected : Brushes.Transparent,
+            Padding = new Thickness(10, 7, 10, 7),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            FocusVisualStyle = null,
+        };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    // ---------- switch ----------
+
+    public static CheckBox Switch(bool on, Action<bool> changed, string accessibleName)
+    {
+        var key = $"switch{Theme.Dark}";
+        if (!Templates.TryGetValue(key, out var t))
+        {
+            var off = ((SolidColorBrush)Theme.FillStrong).Color;
+            var accent = ((SolidColorBrush)Theme.Accent).Color;
+            t = (ControlTemplate)XamlReader.Parse($"""
+                <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="CheckBox">
+                  <Grid Width="50" Height="30" Background="Transparent">
+                    <Border x:Name="ring" CornerRadius="15" BorderThickness="2" BorderBrush="Transparent" Margin="-2"/>
+                    <Border x:Name="track" CornerRadius="15" Background="{off}"/>
+                    <Border x:Name="knob" Width="26" Height="26" CornerRadius="13" Background="White"
+                            HorizontalAlignment="Left" Margin="2,0,0,0">
+                      <Border.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.22"/></Border.Effect>
+                    </Border>
+                  </Grid>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Setter TargetName="track" Property="Background" Value="{accent}"/>
+                      <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+                      <Setter TargetName="knob" Property="Margin" Value="0,0,2,0"/>
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="{accent}"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+                """);
+            Templates[key] = t;
+        }
+        var c = new CheckBox { Template = t, IsChecked = on, Cursor = System.Windows.Input.Cursors.Hand, FocusVisualStyle = null };
+        System.Windows.Automation.AutomationProperties.SetName(c, accessibleName);
+        c.Click += (_, _) => changed(c.IsChecked == true);
+        return c;
+    }
+
+    // ---------- segmented control (Day | Week) ----------
+
+    public static Border Segmented(string[] options, int selected, Action<int> changed)
+    {
+        var grid = new UniformGrid { Rows = 1, Columns = options.Length };
+        var outer = new Border { Background = Theme.Fill, CornerRadius = new CornerRadius(9), Padding = new Thickness(2), Child = grid };
+        for (int i = 0; i < options.Length; i++)
+        {
+            int index = i;
+            var b = new Button
+            {
+                Template = ButtonTemplate(7),
+                Content = T(options[i], 13, Theme.SemiBold, Theme.Text),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Background = i == selected ? (Theme.Dark ? Theme.FillStrong : Theme.Card) : Brushes.Transparent,
+                Padding = new Thickness(22, 5, 22, 5),
+                FocusVisualStyle = null,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Effect = i == selected && !Theme.Dark ? new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Direction = 270, Opacity = 0.12 } : null,
+            };
+            b.Click += (_, _) => changed(index);
+            grid.Children.Add(b);
+        }
+        return outer;
+    }
+
+    // A pill that can be picked from a set, for minutes and days.
+    public static Button Chip(string text, bool on, Action onClick)
+    {
+        var b = new Button
+        {
+            Template = ButtonTemplate(999),
+            Content = T(text, 13, Theme.SemiBold, on ? Theme.AccentText : Theme.Text),
+            Background = on ? Theme.Accent : Theme.Fill,
+            Padding = new Thickness(14, 6, 14, 6),
+            Margin = new Thickness(0, 0, 8, 8),
+            FocusVisualStyle = null,
+            Cursor = System.Windows.Input.Cursors.Hand,
+        };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    // − 10:30 PM +  style stepper.
+    public static StackPanel Stepper(string value, Action minus, Action plus, string what)
+    {
+        Button Small(string glyph, Action a, string name)
+        {
+            var b = new Button
+            {
+                Template = ButtonTemplate(999),
+                Content = T(glyph, 16, Theme.SemiBold, Theme.Text).With(t => t.Margin = new Thickness(0, -2, 0, 0)),
+                Background = Theme.Fill,
+                Width = 32,
+                Height = 32,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                FocusVisualStyle = null,
+                Cursor = System.Windows.Input.Cursors.Hand,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(b, name);
+            b.Click += (_, _) => a();
+            return b;
+        }
+        var label = T(value, 15, Theme.SemiBold).With(t => { t.MinWidth = 92; t.TextAlignment = TextAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; });
+        return Stack(Orientation.Horizontal, Small("−", minus, $"Earlier {what}"), label, Small("+", plus, $"Later {what}"));
+    }
+
+    // ---------- scrolling ----------
+
+    public static ScrollViewer Scroll(UIElement content) => new()
+    {
+        Content = content,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        Focusable = false,
+        PanningMode = PanningMode.VerticalOnly,
+    };
+
+    public static void ApplyScrollbarStyle(Application app)
+    {
+        var thumb = Theme.Dark ? "#55FFFFFF" : "#40000000";
+        var style = (Style)XamlReader.Parse($"""
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ScrollBar">
+              <Setter Property="Width" Value="10"/>
+              <Setter Property="MinWidth" Value="10"/>
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="ScrollBar">
+                    <Track x:Name="PART_Track" IsDirectionReversed="True">
+                      <Track.Thumb>
+                        <Thumb>
+                          <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                              <Border CornerRadius="4" Background="{thumb}" Margin="2,4,2,4"/>
+                            </ControlTemplate>
+                          </Thumb.Template>
+                        </Thumb>
+                      </Track.Thumb>
+                    </Track>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+            </Style>
+            """);
+        app.Resources[typeof(ScrollBar)] = style;
+    }
+
+    // ---------- icons drawn as paths ----------
+
+    public static Path Glyph(string data, Brush color, double size = 18) => new()
+    {
+        Data = Geometry.Parse(data),
+        Stroke = color,
+        StrokeThickness = 1.8,
+        StrokeLineJoin = PenLineJoin.Round,
+        StrokeStartLineCap = PenLineCap.Round,
+        StrokeEndLineCap = PenLineCap.Round,
+        Width = size,
+        Height = size,
+        Stretch = Stretch.Uniform,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    public const string GlyphActivity = "M3,20 L3,13 M8,20 L8,8 M13,20 L13,11 M18,20 L18,4";
+    public const string GlyphTimer = "M6,3 L18,3 M6,21 L18,21 M7,3 C7,9 12,10 12,12 C12,14 7,15 7,21 M17,3 C17,9 12,10 12,12 C12,14 17,15 17,21";
+    public const string GlyphMoon = "M20,14.5 A8.5,8.5 0 1 1 9.5,4 A7,7 0 0 0 20,14.5 Z";
+    public const string GlyphFocus = "M12,3 A9,9 0 1 1 11.99,3 Z M12,8 A4,4 0 1 1 11.99,8 Z";
+    public const string GlyphSettings = "M4,7 L20,7 M4,17 L20,17 M9,4 L9,10 M15,14 L15,20";
+}
