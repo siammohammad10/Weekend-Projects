@@ -97,11 +97,12 @@ jobs:
           New-Item -ItemType Directory -Force renders | Out-Null
           $pages = @(
             @('activity', 'light'), @('activity', 'dark'), @('week', 'light'), @('timers', 'light'),
-            @('bedtime', 'light'), @('focus', 'dark'), @('settings', 'light'), @('paused', 'light')
+            @('bedtime', 'light'), @('focus', 'dark'), @('settings', 'light'), @('paused', 'light'), @('activity', 'light', '1120x2100')
           )
           foreach ($pg in $pages) {
-            $file = "renders/$($pg[0])-$($pg[1]).png"
-            $proc = Start-Process -FilePath out/ScreenTime.exe -ArgumentList '--db', $fx, '--render', $file, '--page', $pg[0], '--theme', $pg[1] -PassThru
+            $size = if ($pg.Count -gt 2) { $pg[2] } else { '1120x900' }
+            $file = "renders/$($pg[0])-$($pg[1])-$size.png"
+            $proc = Start-Process -FilePath out/ScreenTime.exe -ArgumentList '--db', $fx, '--render', $file, '--page', $pg[0], '--theme', $pg[1], '--size', $size -PassThru
             $proc.WaitForExit()
             if ($proc.ExitCode -ne 0 -or -not (Test-Path $file)) {
               if (Test-Path "$file.error.txt") { Get-Content "$file.error.txt" }
