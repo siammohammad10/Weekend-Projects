@@ -67,12 +67,12 @@ async function until(what, fn, ms = 15000) {
   throw new Error(`Timed out: ${what}`);
 }
 
-process.env.SCREENTIME_DB = db;
+process.env.HEARTH_DB = db;
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium',
   headless: true,
   args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--host-resolver-rules=MAP *.test 127.0.0.1'],
-  env: { ...process.env, SCREENTIME_DB: db },
+  env: { ...process.env, HEARTH_DB: db },
 });
 let failed = 0;
 const check = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'}  ${what}`); if (!cond) failed++; };

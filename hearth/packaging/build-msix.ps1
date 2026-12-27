@@ -31,7 +31,7 @@ $warName = $fm.Package.Identity.Name; $warVersion = $fm.Package.Identity.Version
 "Windows App SDK framework: $warName $warVersion"
 
 # Lay out the package.
-$layout = Join-Path ([IO.Path]::GetTempPath()) "screentime-msix-$([guid]::NewGuid().ToString('N'))"
+$layout = Join-Path ([IO.Path]::GetTempPath()) "hearth-msix-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory $layout | Out-Null
 Copy-Item (Join-Path $root 'out/Hearth.exe'), (Join-Path $root 'out/Hearth.Tracker.exe') $layout
 Copy-Item (Join-Path $root 'extension') (Join-Path $layout 'extension') -Recurse

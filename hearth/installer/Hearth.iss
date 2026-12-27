@@ -116,7 +116,7 @@ begin
   else
     Reg := Reg + '[-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Edge\Extensions\{#EdgeId}]' + #13#10 + #13#10;
 #endif
-  Path := ExpandConstant('{tmp}\screentime-browsers.reg');
+  Path := ExpandConstant('{tmp}\hearth-browsers.reg');
   if not SaveStringToFile(Path, Reg, False) then
     Log('Could not write ' + Path)
   else if ShellExec('runas', ExpandConstant('{sys}\reg.exe'), 'import "' + Path + '" /reg:32', '', SW_HIDE, ewWaitUntilTerminated, Code) then

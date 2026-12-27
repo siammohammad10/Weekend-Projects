@@ -1,6 +1,6 @@
 name: Hearth
 
-# Builds the Windows screen time app on a Windows machine whenever it changes: runs the tests,
+# Builds Hearth on a Windows machine whenever it changes: runs the tests,
 # compiles the tracker ahead of time, measures how much memory it uses, draws each dashboard page
 # to an image from made-up test data, and keeps a zip of the app to try.
 permissions:

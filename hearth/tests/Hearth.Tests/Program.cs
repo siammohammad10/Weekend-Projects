@@ -4,7 +4,7 @@ if (args.Length == 2 && args[0] == "--fixture") return Fixture.Write(args[1]);
 // The browser extension test starts this program as its native host, the way Chrome starts the tracker on Windows.
 if (args.Length > 0 && args[0].StartsWith("chrome-extension://", StringComparison.Ordinal))
 {
-    var dbPath = Environment.GetEnvironmentVariable("SCREENTIME_DB") ?? Store.DefaultPath();
+    var dbPath = Environment.GetEnvironmentVariable("HEARTH_DB") ?? Store.DefaultPath();
     using var hostStore = new Store(dbPath);
     new NativeHost(hostStore, Console.OpenStandardInput(), Console.OpenStandardOutput()).Run();
     return 0;
