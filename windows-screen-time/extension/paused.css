@@ -1,0 +1,20 @@
+:root { --bg: #f2f2f7; --card: #fff; --text: #1c1c1e; --muted: #6e6e73; --fill: #efeff4; --accent: #2f6bff; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #000; --card: #1c1c1e; --text: #f5f5f7; --muted: #98989f; --fill: #2c2c2e; --accent: #4c82ff; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; place-items: center; background: var(--bg); color: var(--text);
+  font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; padding: 16px; }
+.card { background: var(--card); border-radius: 22px; padding: 40px 40px 30px; width: min(460px, 100%); text-align: center;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08); }
+.mark { width: 64px; height: 64px; border-radius: 16px; margin: 0 auto 18px; display: grid; place-items: center;
+  background: var(--fill); color: var(--muted); font-size: 30px; font-weight: 600; }
+h1 { font-size: 24px; margin: 0 0 10px; overflow-wrap: anywhere; }
+p { color: var(--muted); margin: 0 0 24px; }
+.buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 9px 20px; cursor: pointer;
+  background: var(--fill); color: var(--text); }
+button.primary { background: var(--accent); color: #fff; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.small { font-size: 13px; margin: 18px 0 0; }

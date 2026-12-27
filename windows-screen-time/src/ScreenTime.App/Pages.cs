@@ -187,7 +187,7 @@ internal sealed class ActivityPage(MainWindow main) : Page(main)
             barHost.SizeChanged += (_, e) => bar.Width = Math.Max(4, e.NewSize.Width * a.Seconds / (double)max);
             var info = Stack(
                 Row(T(a.App.Name, 14, Theme.SemiBold), T(Format.Duration(a.Seconds), 14, Theme.Medium, Theme.Secondary)),
-                T(Categories.Label(a.App.Category), 12, Theme.Regular, Theme.Secondary),
+                T(Sites.IsSite(a.App.Key) ? $"Website · {Categories.Label(a.App.Category)}" : Categories.Label(a.App.Category), 12, Theme.Regular, Theme.Secondary),
                 barHost);
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
@@ -226,7 +226,7 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
     public override UIElement Build()
     {
         var page = Stack(Title("App timers"),
-            Caption("Give an app a daily limit. When the time is up, the app is paused for the rest of the day, and it starts again at midnight."));
+            Caption("Give an app or a website a daily limit. When the time is up, it's paused for the rest of the day, and it starts again at midnight. Websites need the browser extension (see Settings)."));
         var today = Store.Today();
         var timers = Store.Timers();
 
@@ -461,6 +461,9 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
                 Row(Stack(T("Start with Windows", 15, Theme.SemiBold), T("Counting only happens while the tracker is running, so leave this on.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap)),
                     Switch(startup, on => { Store.SetSetting("startup", on ? "1" : "0"); Native.SetStartWithWindows(on); Main.Refresh(); }, "Start with Windows")))));
 
+        page.Children.Add(SectionLabel("Websites"));
+        page.Children.Add(Card(WebsitesCard()));
+
         page.Children.Add(SectionLabel("App categories"));
         var cats = Stack(Caption("Categories color the charts. Click an app to change its category.").With(c => c.Margin = new Thickness(10, 4, 10, 8)));
         var apps = Store.Week(Store.Today().AddDays(-6)).Apps.Select(a => a.App).ToList();
@@ -510,5 +513,36 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
         page.Children.Add(Caption("Ctrl+1 to Ctrl+5 jump between pages.").With(c => c.Margin = new Thickness(4, 18, 0, 0)));
         page.Children.Add(Caption($"Windows Screen Time {version?.ToString(3)}. Free and open source.").With(c => c.Margin = new Thickness(4, 18, 0, 0)));
         return page;
+    }
+
+    static bool InStores()
+    {
+        var ids = NativeHost.StoreIds.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "extension", "store.json"));
+        return ids.ChromeId is not null || ids.EdgeId is not null;
+    }
+
+    UIElement WebsitesCard()
+    {
+        var browsers = Store.BrowsersReporting(DateTimeOffset.UtcNow.AddMinutes(-2));
+        string Pretty(string b) => b == "edge" ? "Edge" : "Chrome";
+        var status = browsers.Count > 0
+            ? $"Counting websites in {string.Join(" and ", browsers.Select(Pretty))}."
+            : Store.LastBrowserReport() is { } last
+                ? $"The extension last reported {Format.Duration((long)(DateTimeOffset.UtcNow - last).TotalSeconds)} ago. Open Chrome or Edge to count websites."
+                : "Not set up yet. Until it is, time in Chrome and Edge counts as the browser.";
+        // The tracker keeps a copy of the extension in the data folder, where Chrome can always open it.
+        var folder = System.IO.Path.Combine(Store.DataFolder(), "extension");
+        var steps = Stack(
+            T("Websites in Chrome and Edge", 15, Theme.SemiBold),
+            T(status, 13, Theme.Regular, browsers.Count > 0 ? Theme.Accent : Theme.Secondary, TextWrapping.Wrap),
+            Caption(InStores()
+                ? "Chrome and Edge should ask you once to turn on the Windows Screen Time extension. If you missed it, open chrome://extensions (or edge://extensions) and switch it on. Or add it by hand:"
+                : "To count websites and give them timers, add the extension once:").With(c => c.Margin = new Thickness(0, 12, 0, 6)),
+            Caption("1. In Chrome, go to chrome://extensions (in Edge, edge://extensions)."),
+            Caption("2. Turn on Developer mode."),
+            Caption("3. Click Load unpacked and choose the extension folder."),
+            Btn("Open the extension folder", () => { try { System.Diagnostics.Process.Start("explorer.exe", folder); } catch (Exception) { } })
+                .With(b => { b.Margin = new Thickness(0, 12, 0, 0); b.IsEnabled = System.IO.Directory.Exists(folder); }));
+        return steps;
     }
 }

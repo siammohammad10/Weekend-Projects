@@ -6,6 +6,14 @@
 #ifndef OutDir
   #define OutDir "..\out"
 #endif
+; The extension's IDs in the Chrome Web Store and Edge Add-ons (from extension\store.json). CI passes them in.
+#ifndef ChromeId
+  #define ChromeId ""
+#endif
+#ifndef EdgeId
+  #define EdgeId ""
+#endif
+#define HasStoreIds (ChromeId != "" || EdgeId != "")
 
 [Setup]
 AppId={{7C1B5E2A-4E7B-4B7E-9B1E-5C2D9A61F0A3}
@@ -33,10 +41,16 @@ MinVersion=10.0.17763
 CloseApplications=force
 RestartApplications=no
 
+#if HasStoreIds
+[Tasks]
+Name: "browserext"; Description: "Add the website extension to Chrome and Edge for everyone on this PC (asks for administrator permission once). Each browser then asks you to turn it on."
+#endif
+
 [Files]
 Source: "{#OutDir}\ScreenTime.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#OutDir}\ScreenTime.Tracker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{userprograms}\Windows Screen Time"; Filename: "{app}\ScreenTime.exe"; Comment: "See your screen time"
@@ -50,12 +64,16 @@ Filename: "{app}\ScreenTime.Tracker.exe"; Flags: nowait runasoriginaluser
 Filename: "{app}\ScreenTime.exe"; Description: "Open Windows Screen Time"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Registry]
-; Versions 0.3 and 0.4 set up a browser extension, which has been taken out. Remove what they left.
-Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime"; Flags: deletekey dontcreatekey
-Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.screentime"; Flags: deletekey dontcreatekey
-
-[InstallDelete]
-Type: filesandordirs; Name: "{app}\extension"
+; The browser extension starts the tracker to report sites. The tracker also writes these itself.
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime"; ValueType: string; ValueName: ""; ValueData: "{localappdata}\WindowsScreenTime\com.siammohammad10.screentime.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.screentime"; ValueType: string; ValueName: ""; ValueData: "{localappdata}\WindowsScreenTime\com.siammohammad10.screentime.json"; Flags: uninsdeletekey
+; Offer the extension from its store to each browser, for this user. The browser asks once before turning it on.
+#if ChromeId != ""
+Root: HKCU; Subkey: "Software\Google\Chrome\Extensions\{#ChromeId}"; ValueType: string; ValueName: "update_url"; ValueData: "https://clients2.google.com/service/update2/crx"; Flags: uninsdeletekey
+#endif
+#if EdgeId != ""
+Root: HKCU; Subkey: "Software\Microsoft\Edge\Extensions\{#EdgeId}"; ValueType: string; ValueName: "update_url"; ValueData: "https://edge.microsoft.com/extensionwebstorebase/v1/crx"; Flags: uninsdeletekey
+#endif
 
 [UninstallRun]
 Filename: "{app}\ScreenTime.Tracker.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated; RunOnceId: "QuitTracker"
@@ -64,6 +82,57 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM ScreenTime.Tracker.exe /F"; Fla
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM ScreenTime.exe /F"; Flags: runhidden; RunOnceId: "StopDashboard"
 
 [Code]
+#if HasStoreIds
+// Chrome and Edge read store extensions to offer from this part of the registry, which needs administrator rights.
+// The tracker also adds them for the current user without asking; this covers every user and is the documented place.
+function StoreKeysCommand(Add: Boolean): String;
+var
+  Cmd: String;
+begin
+  Cmd := '';
+#if ChromeId != ""
+  if Add then
+    Cmd := Cmd + 'reg add "HKLM\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}" /v update_url /t REG_SZ /d "https://clients2.google.com/service/update2/crx" /f & '
+  else
+    Cmd := Cmd + 'reg delete "HKLM\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}" /f & ';
+#endif
+#if EdgeId != ""
+  if Add then
+    Cmd := Cmd + 'reg add "HKLM\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}" /v update_url /t REG_SZ /d "https://edge.microsoft.com/extensionwebstorebase/v1/crx" /f & '
+  else
+    Cmd := Cmd + 'reg delete "HKLM\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}" /f & ';
+#endif
+  Result := '/c ' + Cmd + 'exit 0';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('browserext') then
+    ShellExec('runas', ExpandConstant('{cmd}'), StoreKeysCommand(True), '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+function HasMachineKeys(): Boolean;
+begin
+  Result := False;
+#if ChromeId != ""
+  Result := Result or RegKeyExists(HKLM32, 'SOFTWARE\Google\Chrome\Extensions\{#ChromeId}');
+#endif
+#if EdgeId != ""
+  Result := Result or RegKeyExists(HKLM32, 'SOFTWARE\Microsoft\Edge\Extensions\{#EdgeId}');
+#endif
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+begin
+  if (CurUninstallStep = usPostUninstall) and HasMachineKeys() then
+    ShellExec('runas', ExpandConstant('{cmd}'), StoreKeysCommand(False), '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+#endif
+
 // Stop a running tracker before files are replaced during an update.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var

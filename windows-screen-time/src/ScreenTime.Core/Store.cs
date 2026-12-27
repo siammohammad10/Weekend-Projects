@@ -73,8 +73,12 @@ public sealed class Store : IDisposable
         }
         if (version < 2)
         {
-            // Version 2 added a table for a browser extension, which was later taken out (see version 4).
-            _db.Execute("PRAGMA user_version = 2");
+            _db.Transaction(() =>
+            {
+                // What the browser extension last reported for each browser.
+                _db.Execute("CREATE TABLE IF NOT EXISTS browser_state (browser TEXT PRIMARY KEY, site TEXT, at INTEGER NOT NULL)");
+                _db.Execute("PRAGMA user_version = 2");
+            });
         }
         if (version < 3)
         {
@@ -86,17 +90,11 @@ public sealed class Store : IDisposable
                 _db.Execute("PRAGMA user_version = 3");
             });
         }
-        if (version < 4)
+        if (version < 5)
         {
-            _db.Transaction(() =>
-            {
-                // 0.3 and 0.4 kept what a browser extension reported. The extension is gone, and so is its table,
-                // along with website timers and Focus mode sites, which can't work anymore. Time already counted stays.
-                _db.Execute("DROP TABLE IF EXISTS browser_state");
-                _db.Execute("DELETE FROM timers WHERE app IN (SELECT id FROM apps WHERE key LIKE 'site:%')");
-                _db.Execute("DELETE FROM focus_apps WHERE app IN (SELECT id FROM apps WHERE key LIKE 'site:%')");
-                _db.Execute("PRAGMA user_version = 4");
-            });
+            // 0.5 took the browser extension out and dropped this table; 0.6 brings the extension back.
+            _db.Execute("CREATE TABLE IF NOT EXISTS browser_state (browser TEXT PRIMARY KEY, site TEXT, at INTEGER NOT NULL)");
+            _db.Execute("PRAGMA user_version = 5");
         }
     }
 
@@ -119,6 +117,30 @@ public sealed class Store : IDisposable
         return _db.Query("SELECT name, COUNT(*) FROM notifications WHERE at >= ? AND at < ? GROUP BY app, name ORDER BY COUNT(*) DESC, name", from, to)
             .Select(r => (r.Text(0), r.Int(1))).ToList();
     }
+
+    // ---------- browsers ----------
+
+    public void SetBrowserState(string browser, string? site, DateTimeOffset at) =>
+        _db.Execute("INSERT INTO browser_state (browser, site, at) VALUES (?, ?, ?) ON CONFLICT (browser) DO UPDATE SET site = excluded.site, at = excluded.at",
+            browser, site, at.ToUnixTimeMilliseconds());
+
+    // The site in the browser's active tab, if the extension reported it recently enough to trust.
+    public string? BrowserSite(string browser, DateTimeOffset now, TimeSpan maxAge)
+    {
+        foreach (var r in _db.Query("SELECT site, at FROM browser_state WHERE browser = ?", browser))
+            if (now.ToUnixTimeMilliseconds() - r.Long(1) <= maxAge.TotalMilliseconds) return r.TextOrNull(0);
+        return null;
+    }
+
+    // When the extension last talked to the app from any browser.
+    public DateTimeOffset? LastBrowserReport()
+    {
+        long at = _db.Scalar("SELECT MAX(at) FROM browser_state");
+        return at > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null;
+    }
+
+    public List<string> BrowsersReporting(DateTimeOffset since) =>
+        _db.Query("SELECT browser FROM browser_state WHERE at >= ? ORDER BY browser", since.ToUnixTimeMilliseconds()).Select(r => r.Text(0)).ToList();
 
     // Changes whenever another process (the dashboard or the tracker) commits to the file.
     public long DataVersion => _db.Scalar("PRAGMA data_version");

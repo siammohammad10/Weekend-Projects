@@ -6,7 +6,7 @@ Screen time for a Windows PC, like Digital Wellbeing on Android or Screen Time o
 
 Everything stays on the PC. Nothing is sent anywhere.
 
-> **Status:** a pre-release, not tried on a real PC yet. GitHub's Windows machine builds it, runs the tests, installs and uninstalls both versions, runs the tracker and draws every page (see [What's been checked](#whats-been-checked)). Counting on a real desktop, pausing apps and bedtime grayscale still need a first run on a real computer.
+> **Status:** a pre-release, not tried on a real PC yet. GitHub's Windows machine builds it, runs the tests, installs and uninstalls it, runs the tracker and draws every page, and the website extension is tested end to end in Chromium (see [What's been checked](#whats-been-checked)). Counting on a real desktop, pausing apps and bedtime grayscale still need a first run on a real computer.
 
 ## What it does
 
@@ -16,6 +16,7 @@ Everything stays on the PC. Nothing is sent anywhere.
 | **Most used** | Every app with its icon, category and time, biggest first. |
 | **Unlocks** | How many times you came back to the PC: unlocking it, waking it, or the screen turning back on. |
 | **App timers** | A daily limit for any app. When it runs out, the app is paused until midnight, like Android. |
+| **Websites** | With the Chrome and Edge extension, sites count separately from the browser, and they can have timers too. |
 | **Bedtime** | On a schedule, the whole screen turns gray. |
 | **Focus mode** | Pick your distracting apps; while Focus mode is on, they're paused. Take a 5, 15 or 30 minute break whenever you need one. |
 | **Widget** | A Windows 11 widget (Win + W) in small, medium and large, with today's time, top apps and timers running low. Package version only. |
@@ -57,19 +58,29 @@ Either way, time starts counting from then on, so the charts begin empty.
 
 It needs Windows 10 or 11, 64-bit. The widget needs Windows 11.
 
-### Websites
+### Counting websites
 
-Time in a browser counts as that browser, like Chrome or Edge, not per website. Apple's Screen Time and Android's Digital Wellbeing can split it by site because Safari and Chrome report sites to the operating system. Windows has no way for a browser to do that, and this app doesn't use a browser extension to work around it.
+Time in Chrome and Edge counts as the browser until the extension is on, which tells the app which site is in the active tab. Then sites show up next to your apps, and you can give them timers and add them to Focus mode.
+
+**Once the extension is in the Chrome Web Store and Edge Add-ons** (it's on its way), the app adds it for you: after installing, the next time you open Chrome or Edge it asks whether to turn on "Windows Screen Time". Click **Enable** and that's it. Setup.exe can also add it for everyone on the PC, which asks for administrator permission once. Windows doesn't let any app turn a browser extension on without asking you.
+
+**Until then**, add it by hand:
+
+1. In Chrome, go to `chrome://extensions` (in Edge, `edge://extensions`).
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `extension` folder. In the app, **Settings → Websites → Open the extension folder** opens it for you.
+
+Settings then says "Counting websites in Chrome". When a site's timer runs out, or Focus mode pauses it, its tabs are covered with a "paused" page that goes back to the site by itself once it's free again. The extension only sends the site's name (like `youtube.com`, never the full address) to the app on this PC, and nothing goes anywhere else.
 
 ## Using it
 
 - **Activity:** switch between **Day** and **Week** at the top, and use the arrows to look at earlier days. Hover over a bar to see that hour's breakdown. Click an app in Most used to give it a timer.
-- **App timers:** click **Add a timer**, pick an app you've used this week, choose a limit, and save. When the time is up, a "paused" screen covers the app. **Close** asks the app to close (so it can save your work), and **OK** minimizes it. Opening it again brings the paused screen back until midnight.
+- **App timers:** click **Add a timer**, pick an app or website you've used this week, choose a limit, and save. When the time is up, a "paused" screen covers the app. **Close** asks the app to close (so it can save your work), and **OK** minimizes it. Opening it again brings the paused screen back until midnight.
 - **Bedtime:** turn it on and set the start, end and days. The screen goes gray from the start time and comes back in the morning, or as soon as you turn bedtime off or quit the tracker.
 - **Focus mode:** switch on the apps that distract you, then **Turn on now**.
 - **Widget:** in the package version, add it from the Widgets board (Win + W). Small shows today's total; medium adds your top three apps; large adds unlocks and any timer with less than 15 minutes left. Clicking it opens the dashboard.
 - **Notifications:** in the package version, Activity shows how many notifications each app sent that day, once you click **Allow**. The app counts them; it never reads or stores what they say.
-- **Settings:** change an app's category if the guess is wrong, open the data folder, or delete your history.
+- **Settings:** see whether websites are being counted, change an app's category if the guess is wrong, open the data folder, or delete your history.
 
 Windows itself, File Explorer, Task Manager, Settings and this app are never paused, so you can always change a timer.
 
@@ -82,7 +93,11 @@ There are two programs:
 - **ScreenTime.Tracker.exe** runs all the time in the tray. Once a second it asks Windows which window is in front and which program owns it (for Store apps, it finds the real app inside ApplicationFrameHost), how long since the last input, and whether a program is keeping the display on. Windows tells it when the PC locks or unlocks and when the screen turns off or on. It adds the seconds up per app per minute and saves them to the database about every 30 seconds. It's written in C# and compiled ahead of time with Native AOT, with no packages, so it starts instantly and stays small.
 - **ScreenTime.exe** is the dashboard, written in WPF with the Inter typeface. It reads the same database and saves your timers and settings there. The tracker notices the change within a few seconds. The tracker also starts this program, briefly, to show the "paused" screen.
 
-In the package version, Windows starts the tracker through the package's startup task. The widget is served by `ScreenTime.exe --widgets`, which Windows starts through COM when the Widgets board needs it; it builds the widget's Adaptive Card from the same database every minute while the widget is on screen. The tracker reads the notification center every 10 seconds through `UserNotificationListener` and saves each new notification's app and time. The package turns off Windows' file and registry redirection for packaged apps, so it shares its history with the Setup.exe version.
+Websites come from the extension in `extension/`. Chrome and Edge start `ScreenTime.Tracker.exe` as its [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) host, and the extension sends it the active tab's site every two seconds. That copy of the tracker saves it and answers with the sites that are paused right now. The running tracker, when Chrome or Edge is in front, counts the reported site instead of the browser. The tracker registers the host for both browsers each time it starts. Once `extension/store.json` has the extension's store IDs, the tracker and the installer also add each browser's "external extension" entry, which points the browser at the store listing; the browser then asks once before turning it on.
+
+The database is one SQLite file at `%LOCALAPPDATA%\WindowsScreenTime\usage.db`. It uses the `winsqlite3.dll` that ships with Windows, so neither program carries a database library. A year of use is a few MB.
+
+In the package version, Windows starts the tracker through the package's startup task. The widget is served by `ScreenTime.exe --widgets`, which Windows starts through COM when the Widgets board needs it; it builds the widget's Adaptive Card from the same database every minute while the widget is on screen. The tracker reads the notification center every 10 seconds through `UserNotificationListener` and saves each new notification's app and time. The package turns off Windows' file and registry redirection for packaged apps, so it shares its history and the browser setup with the Setup.exe version.
 
 Bedtime's gray screen uses the Windows Magnification API's color effect, which only lasts while the tracker runs, so quitting it always brings the color back.
 
@@ -102,12 +117,16 @@ When you close the dashboard, it exits completely, and only the tracker is left.
 ```
 windows-screen-time/
 ├── src/
-│   ├── ScreenTime.Core/        counting rules, timers and schedules, the SQLite store, the widget's cards
+│   ├── ScreenTime.Core/        counting rules, timers and schedules, the SQLite store, the browser host, the widget's cards
 │   ├── ScreenTime.Tracker/     the tray program: Win32 calls, the tray icon, bedtime grayscale, notification counts
 │   └── ScreenTime.App/         the dashboard, the paused screen and the widget provider (WPF, Inter font)
+├── extension/                  the Chrome and Edge extension (Manifest V3), its "paused" page, and store.json with its store IDs
+├── store/                      what the store listings need: the text, the screenshots and the promo tile
+├── privacy.html                the privacy policy the listings link to
 ├── installer/                  the Inno Setup script for Setup.exe
 ├── packaging/                  the .msix manifest, its icons, and the scripts that build and install it
 ├── tests/ScreenTime.Tests/     tests for the core, plus made-up data for drawing the pages in CI
+├── tests/extension/            the extension's end-to-end test in Chromium
 ├── assets/                     the app icon
 ├── docs/                       the diagram in this README
 └── Directory.Build.props       settings shared by every project
@@ -125,27 +144,40 @@ dotnet publish src/ScreenTime.App -c Release -r win-x64 --self-contained true -p
 
 The tracker's publish needs Visual Studio's "Desktop development with C++" tools for Native AOT. The tests also run on Linux and macOS (they use the system's SQLite), because the core has no Windows code.
 
+The extension test runs Chromium with the extension and the test program as its host:
+
+```
+dotnet build tests/ScreenTime.Tests -c Release
+npm install --no-save playwright
+npx playwright install chromium
+node tests/extension/e2e.mjs
+```
+
 The package is built by `packaging/build-msix.ps1` from the published programs, with the Windows SDK's makeappx and signtool, and signed with the certificate you give it.
+
+Publishing the extension: upload `WindowsScreenTime-extension-<version>.zip` from a release to the [Chrome Web Store](https://chrome.google.com/webstore/devconsole) and [Edge Add-ons](https://partner.microsoft.com/dashboard/microsoftedge), with the text and images in `store/`. When each listing is live, put its ID in `extension/store.json` and bump `VERSION`; from that release on, installing the app offers the extension to the browser.
 
 Releases: bump `VERSION` and update `RELEASE_NOTES.md` on main, and the workflow publishes a pre-release with the installer, the portable zip and the package.
 
-The [GitHub workflow](../.github/workflows/windows-screen-time.yml) does all of this on every change. It also runs the tracker for 25 seconds, measures both programs' memory, draws each page from made-up test data, builds the installer and the package, and installs and uninstalls both.
+The [GitHub workflow](../.github/workflows/windows-screen-time.yml) does all of this on every change. It also runs the tracker for 25 seconds, talks to it the way Chrome does, measures both programs' memory, draws each page from made-up test data, builds the installer and the package, installs and uninstalls both (once with made-up store IDs, to check the browser entries are added and removed), builds the extension's store upload, and runs the extension test.
 
 ## What's been checked
 
 Checked on GitHub's Windows machine, on every change:
 
-- 26 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, Focus mode, bedtime windows across midnight, daylight saving days, notification counts, the widget's cards, the database, and updating from older versions.
-- The tracker builds with Native AOT, runs, creates its database, cleans up what older versions set up for the browser extension, and quits when asked.
+- 32 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
+- The tracker builds with Native AOT (1.7 MB), runs, creates its database, registers the browser host, answers a message the way Chrome sends it, and quits when asked.
 - The dashboard draws every page, in light and dark.
 - Setup.exe installs without an administrator prompt, starts the tracker and sets it to start with Windows; the uninstaller removes the app and the startup entry.
-- The package installs with the Windows App SDK runtime, and Windows starts its widget provider through COM. Then it's removed.
+- The package installs with the Windows App SDK runtime, Windows starts its widget provider through COM, and the packaged tracker answers through its alias the way Chrome would start it. Then it's removed.
+- In Chromium on Linux, with the real extension and the same host code: the active site reaches the database, a used-up timer covers the tab (and new tabs on that site), removing the timer brings the site back, Focus mode covers it, and a break lets it through.
 
-Not checked yet, because it needs a real desktop with a person using it: that the counts match real use, the tray icon and menu, the paused screen appearing over a real app, closing and minimizing apps from it, bedtime grayscale, starting with Windows after a restart, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
+Not checked yet, because it needs a real desktop with a person using it: that the counts match real use, the tray icon and menu, the paused screen appearing over a real app, closing and minimizing apps from it, bedtime grayscale, starting with Windows after a restart, the extension in real Chrome and Edge on Windows, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
 
 ## What's next
 
 - Signing the package with a certificate Windows already trusts, so it installs with a double-click. The free route is the Microsoft Store, which signs it; the other is a code-signing certificate.
+- The extension in the Chrome Web Store and Edge Add-ons, so installing the app offers it to the browser and it takes one click to turn on. Everything for the listings is ready in `store/`.
 
 Do Not Disturb at bedtime isn't planned: Windows has no public way for an app to turn it on.
 

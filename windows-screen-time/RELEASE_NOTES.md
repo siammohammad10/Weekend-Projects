@@ -1,14 +1,14 @@
-A pre-release: it hasn't been tried on a real PC yet. GitHub's Windows machine builds it, runs the tests, installs and removes both the installer and the package, and checks the tracker and the widget provider start.
+A pre-release: it hasn't been tried on a real PC yet. GitHub's Windows machine builds it, runs the tests, installs and removes both the installer and the package, and checks the tracker and the widget provider start; the website extension is tested end to end in Chromium.
 
-New in 0.5.0: **the browser extension is gone.** Time in a browser counts as that browser again, not per website. Updating removes what 0.3 and 0.4 set up for it, along with any website timers; the time already counted stays in your history.
+New in 0.6.0: **the website extension is back**, now ready for the Chrome Web Store and Edge Add-ons. Once it's published there, installing the app offers it to Chrome and Edge, and the browser asks you once to turn it on. Until then, add it with Developer mode (see "Counting websites" in the README). `WindowsScreenTime-extension-0.6.0.zip` is the upload for the stores.
 
-**Simplest install:** download `WindowsScreenTime-0.5.0-Setup.exe` and run it. It installs for your account only. Windows may say "Windows protected your PC" because the app isn't signed by a known publisher yet: click **More info**, then **Run anyway**.
+**Simplest install:** download `WindowsScreenTime-0.6.0-Setup.exe` and run it. It installs for your account only. Windows may say "Windows protected your PC" because the app isn't signed by a known publisher yet: click **More info**, then **Run anyway**.
 
-**With the widget and notification counts:** unzip `WindowsScreenTime-0.5.0-msix.zip` and run `Install.ps1` with PowerShell. It asks once for administrator rights to trust the test certificate. Then add the widget from the Widgets board (Win + W), and click **Allow** under Notifications in the app.
+**With the widget and notification counts:** unzip `WindowsScreenTime-0.6.0-msix.zip` and run `Install.ps1` with PowerShell. It asks once for administrator rights to trust the test certificate.
 
 What's in it:
-- Screen time by day and week, time per app, unlocks
-- App timers that pause an app until midnight
+- Screen time by day and week, time per app and website, unlocks
+- App and website timers that pause until midnight
 - Bedtime grayscale and Focus mode
 - A Windows 11 widget and notification counts (package version)
 - The tracker in the tray uses about 5 MB of private memory

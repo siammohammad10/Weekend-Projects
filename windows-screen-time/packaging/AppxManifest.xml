@@ -4,11 +4,12 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 desktop desktop6 com rescap">
+  IgnorableNamespaces="uap uap3 uap5 desktop desktop6 com rescap">
 
   <Identity Name="MohammadSiam.WindowsScreenTime" Publisher="{PUBLISHER}" Version="{VERSION}" ProcessorArchitecture="x64" />
 
@@ -16,7 +17,7 @@
     <DisplayName>Windows Screen Time</DisplayName>
     <PublisherDisplayName>Mohammad Siam</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <!-- Write to the real AppData and registry, so the history is shared with the plain .exe version. -->
+    <!-- Write to the real AppData and registry, so the data and the browser setup are shared with the plain .exe version. -->
     <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
     <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
   </Properties>
@@ -38,6 +39,11 @@
         <desktop:Extension Category="windows.startupTask" Executable="ScreenTime.Tracker.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="ScreenTimeTracker" Enabled="true" DisplayName="Windows Screen Time" />
         </desktop:Extension>
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="ScreenTime.Tracker.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="ScreenTimeTracker.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
         <com:Extension Category="windows.comServer">
           <com:ComServer>
             <com:ExeServer Executable="ScreenTime.exe" Arguments="--widgets" DisplayName="Windows Screen Time widget">
