@@ -2,6 +2,7 @@ using Hearth.Core;
 
 if (args.Length == 2 && args[0] == "--fixture") return Fixture.Write(args[1]);
 if (args.Length == 5 && args[0] == "--timer") return Fixture.Timer(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]));
+if (args.Length == 4 && args[0] == "--rule") return Fixture.Rule(args[1], args[2], args[3]);
 // The browser extension test starts this program as its native host, the way Chrome starts the tracker on Windows.
 if (args.Length > 0 && args[0].StartsWith("chrome-extension://", StringComparison.Ordinal))
 {
@@ -504,6 +505,140 @@ Test("ignoring a limit lasts as long as it says", () =>
         Eq(PauseReason.Timer, Pausing.Check(key, 1860, timer, FocusSettings.Default, t0.AddMinutes(1)), "then paused again");
         store.SetTimer(key, 20);
         Eq(PauseReason.Timer, Pausing.Check(key, 1860, store.Timers().Single(), FocusSettings.Default, t0), "changing the timer ends it");
+    }
+    File.Delete(path);
+});
+
+Test("limits can differ by day", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        const string key = @"C:\Apps\steam.exe";
+        store.SetTimer(key, 60, [180, 60, 60, 60, 60, 60, 180]);
+        Eq(60, store.Timers(new DateOnly(2026, 12, 7)).Single().MinutesPerDay, "Monday");
+        Eq(180, store.Timers(new DateOnly(2026, 12, 6)).Single().MinutesPerDay, "Sunday");
+        Eq("1 h on weekdays, 3 h on weekends", store.Timers().Single().Describe(), "in words");
+        store.SetTimer(key, 60, [AppTimer.NoLimit, 60, 60, 60, 60, 60, AppTimer.NoLimit]);
+        Eq(false, store.Timers(new DateOnly(2026, 12, 6)).Single().IsLimited, "no limit on Sunday");
+        store.SetTimer(key, 45);
+        Eq("45 m a day", store.Timers().Single().Describe(), "back to one limit");
+    }
+    File.Delete(path);
+});
+
+Test("a category's limit counts everything in it", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        long minute = t0.ToUnixTimeSeconds() / 60;
+        var day = DateOnly.FromDateTime(store.ToLocal(t0));
+        const string discord = @"C:\Apps\discord.exe", slack = @"C:\Apps\slack.exe", code = @"C:\Apps\code.exe";
+        store.Record([new MinuteUsage(minute, discord, "Discord", 40), new MinuteUsage(minute, "site:reddit.com", "reddit.com", 20), new MinuteUsage(minute, code, "Code", 60)], []);
+        var social = Categories.Key(Category.Social);
+        store.SetTimer(social, 1);
+        Eq(60L, store.UsedSeconds(social, day), "an app and a site together");
+        Verdict Check(string key) => store.Rules().Check(key, store.CategoryOf(key), k => store.UsedSeconds(k, day), t0, store.ToLocal(t0));
+        Eq(new Verdict(PauseReason.Category, social, 1), Check(discord), "discord");
+        Eq(PauseReason.Category, Check(slack).Reason, "one not opened yet today");
+        Eq(PauseReason.None, Check(code).Reason, "another category");
+        store.IgnoreTimer(social, t0.AddMinutes(15));
+        Eq(PauseReason.None, Check(discord).Reason, "ignored for all of it");
+        store.SetTimer(discord, 1);
+        Eq(PauseReason.None, Check(discord).Reason, "its own limit isn't used up");
+        store.SetCategory(code, Category.Social);
+        store.SetTimer(social, 2);
+        Eq(120L, store.UsedSeconds(social, day), "follows a changed category");
+        Eq("Social", store.LimitName(social), "name");
+        store.SetTimer(social, null);
+        Eq(1, store.Timers().Count, "removed");
+    }
+    File.Delete(path);
+});
+
+Test("downtime pauses everything but the apps you allow", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        const string steam = @"C:\Apps\steam.exe", word = @"C:\Apps\winword.exe";
+        var night = new DateTime(2026, 12, 7, 22, 30, 0);
+        var now = store.ToInstant(night);
+        store.SetDowntime(true, new TimeWindow(new TimeOnly(22, 0), new TimeOnly(7, 0), Days.Weekdays));
+        store.SetDowntimeApp(word, true);
+        PauseReason Check(string key, DateTime at) => store.Rules().Check(key, store.CategoryOf(key), _ => 0, store.ToInstant(at), at).Reason;
+        Eq(PauseReason.Downtime, Check(steam, night), "not allowed");
+        Eq(PauseReason.None, Check(word, night), "allowed");
+        Eq(PauseReason.None, Check(@"C:\Windows\explorer.exe", night), "Windows itself");
+        Eq(PauseReason.None, Check("site:youtube.com", night), "sites follow the browser");
+        Eq(PauseReason.None, Check(steam, new DateTime(2026, 12, 7, 21, 59, 0)), "before it starts");
+        Eq(PauseReason.Downtime, Check(steam, new DateTime(2026, 12, 8, 6, 59, 0)), "until morning");
+        store.IgnoreDowntime(steam, now.AddMinutes(15));
+        Eq(PauseReason.None, Check(steam, night), "ignored");
+        Eq(PauseReason.Downtime, Check(steam, night.AddMinutes(15)), "for 15 minutes");
+        Eq(new DateTime(2026, 12, 8, 7, 0, 0), store.Downtime().Window.NextEnd(night), "ends");
+        store.SetDowntimeApp(steam, true);
+        Eq(2, store.Downtime().Allowed.Count, "allowed later");
+    }
+    File.Delete(path);
+});
+
+Test("compares a week with the one before", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        var start = new DateOnly(2026, 12, 6);
+        void Use(DateOnly day, string key, int minutes)
+        {
+            long m = store.StartOf(day).ToUnixTimeSeconds() / 60 + 600;
+            store.Record([.. Enumerable.Range(0, minutes).Select(i => new MinuteUsage(m + i, key, Apps.FileStem(key), 60))], []);
+        }
+        Use(start.AddDays(-7), "steam.exe", 100);
+        Eq(null, WeekReport.Make(store, start.AddDays(-7)).Change, "nothing before the first week");
+        Use(start, "steam.exe", 40); Use(start.AddDays(2), "code.exe", 120);
+        var r = WeekReport.Make(store, start);
+        Eq(80 * 60L, r.Average, "average of the two days used");
+        Eq(-0.2, Math.Round(r.Change!.Value, 3), "change");
+        Eq(start.AddDays(2), r.BusiestDay!.Value, "busiest day");
+        Eq(Category.Productivity, r.TopCategory!.Value, "top category");
+        Eq(-80 * 60L, r.Changes[0].Change, "steam went down the most");
+        Eq("You averaged 1 h 20 m a day last week, 20% less than the week before.", r.Sentence(), "sentence");
+        Eq(0L, WeekReport.Make(store, start.AddDays(70)).Total, "an empty week");
+    }
+    File.Delete(path);
+});
+
+Test("offers the weekly report once, on the first day of the week", () =>
+{
+    var sunday = new DateTime(2026, 12, 13, 9, 0, 0);
+    Eq(new DateOnly(2026, 12, 6), WeekReport.Due(sunday, DayOfWeek.Sunday, null)!.Value, "last week");
+    Eq(null, WeekReport.Due(sunday, DayOfWeek.Sunday, "2026-12-06"), "already shown");
+    Eq(null, WeekReport.Due(sunday.AddHours(-3), DayOfWeek.Sunday, null), "too early");
+    Eq(new DateOnly(2026, 11, 30), WeekReport.Due(sunday, DayOfWeek.Monday, null)!.Value, "weeks starting on Monday");
+});
+
+Test("the browser host covers a category's sites and can ignore its limit", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path))
+    {
+        long minute = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
+        store.Record([new MinuteUsage(minute, "site:reddit.com", "reddit.com", 60)], []);
+        store.SetTimer(Categories.Key(Category.Social), 1);
+        string Say(string json)
+        {
+            var body = System.Text.Encoding.UTF8.GetBytes(json);
+            var input = new MemoryStream([.. BitConverter.GetBytes(body.Length), .. body]);
+            var output = new MemoryStream();
+            new NativeHost(store, input, output).Run();
+            return System.Text.Encoding.UTF8.GetString(output.ToArray()[4..]);
+        }
+        var state = Say("""{"type":"active","browser":"chrome","site":"tiktok.com"}""");
+        Eq(true, state.Contains("reddit.com") && state.Contains("tiktok.com") && state.Contains("\"limit\":\"Social\""), state);
+        state = Say("""{"type":"ignore","site":"reddit.com","minutes":15}""");
+        Eq(false, state.Contains("reddit.com"), state);
     }
     File.Delete(path);
 });

@@ -115,6 +115,18 @@ public sealed class Store : IDisposable
                 _db.Execute("PRAGMA user_version = 6");
             });
         }
+        if (version < 7)
+        {
+            _db.Transaction(() =>
+            {
+                if (_db.Scalar("SELECT COUNT(*) FROM pragma_table_info('timers') WHERE name = 'days'") == 0)
+                    _db.Execute("ALTER TABLE timers ADD COLUMN days TEXT");
+                // Limits on whole categories, and which apps downtime lets through.
+                _db.Execute("CREATE TABLE IF NOT EXISTS category_timers (category INTEGER PRIMARY KEY, minutes INTEGER NOT NULL, ignore_until INTEGER, days TEXT)");
+                _db.Execute("CREATE TABLE IF NOT EXISTS downtime_apps (app INTEGER PRIMARY KEY, allowed INTEGER NOT NULL DEFAULT 0, ignore_until INTEGER)");
+                _db.Execute("PRAGMA user_version = 7");
+            });
+        }
     }
 
     // ---------- notifications ----------
@@ -275,12 +287,16 @@ public sealed class Store : IDisposable
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, _tz), TimeSpan.Zero);
     }
 
-    // What a timer goes by: the app's own time and, for a browser, the websites open in it.
+    // What a timer goes by: the app's own time and, for a browser, the websites open in it. For a category,
+    // the time of everything in it that can be paused.
     public long UsedSeconds(string appKey, DateOnly day)
     {
+        long from = StartOf(day).ToUnixTimeSeconds() / 60, to = StartOf(day.AddDays(1)).ToUnixTimeSeconds() / 60;
+        if (Categories.FromKey(appKey) is { } category)
+            return _db.Query("SELECT a.id, a.key, a.name, a.category, SUM(u.seconds) FROM usage u JOIN apps a ON a.id = u.app WHERE u.minute >= ? AND u.minute < ? GROUP BY a.id", from, to)
+                .Where(r => ToApp(r).Category == category && !Apps.AlwaysAllowed(r.Text(1))).Sum(r => r.Long(4));
         var app = FindApp(appKey);
         if (app is null) return 0;
-        long from = StartOf(day).ToUnixTimeSeconds() / 60, to = StartOf(day.AddDays(1)).ToUnixTimeSeconds() / 60;
         return _db.Scalar("SELECT SUM(seconds) FROM usage WHERE app = ? AND minute >= ? AND minute < ?", app.Id, from, to)
             + _db.Scalar("SELECT SUM(seconds) FROM browser_sites WHERE app = ? AND minute >= ? AND minute < ?", app.Id, from, to);
     }
@@ -384,18 +400,52 @@ public sealed class Store : IDisposable
 
     // ---------- settings ----------
 
-    public List<AppTimer> Timers() =>
-        _db.Query("SELECT a.key, t.minutes, t.ignore_until FROM timers t JOIN apps a ON a.id = t.app")
-            .Select(r => new AppTimer(r.Text(0), r.Int(1), r.IsNull(2) ? null : DateTimeOffset.FromUnixTimeSeconds(r.Long(2)))).ToList();
-
-    public void IgnoreTimer(string appKey, DateTimeOffset until) =>
-        _db.Execute("UPDATE timers SET ignore_until = ? WHERE app = ?", until.ToUnixTimeSeconds(), App(appKey).Id);
-
-    public void SetTimer(string appKey, int? minutes)
+    // The limits on apps, websites and categories, with each one's minutes for `day` (today if not given).
+    public List<AppTimer> Timers(DateOnly? day = null)
     {
-        var app = App(appKey);
-        if (minutes is null or <= 0) _db.Execute("DELETE FROM timers WHERE app = ?", app.Id);
-        else _db.Execute("INSERT INTO timers (app, minutes) VALUES (?, ?) ON CONFLICT (app) DO UPDATE SET minutes = excluded.minutes, ignore_until = NULL", app.Id, minutes.Value);
+        int weekday = (int)(day ?? Today()).DayOfWeek;
+        AppTimer Read(string key, Db.Row r)
+        {
+            var byDay = ParseDays(r.TextOrNull(3));
+            return new AppTimer(key, byDay?[weekday] ?? r.Int(1), r.IsNull(2) ? null : DateTimeOffset.FromUnixTimeSeconds(r.Long(2)), byDay);
+        }
+        var list = _db.Query("SELECT a.key, t.minutes, t.ignore_until, t.days FROM timers t JOIN apps a ON a.id = t.app").Select(r => Read(r.Text(0), r)).ToList();
+        list.AddRange(_db.Query("SELECT category, minutes, ignore_until, days FROM category_timers").Select(r => Read(Categories.Key((Category)r.Int(0)), r)));
+        return list;
+    }
+
+    static int[]? ParseDays(string? s)
+    {
+        if (s is null) return null;
+        var parts = s.Split(',');
+        var days = new int[7];
+        if (parts.Length != 7) return null;
+        for (int i = 0; i < 7; i++) if (!int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out days[i])) return null;
+        return days;
+    }
+
+    public LimitRules Rules() => new(Timers().ToDictionary(t => t.AppKey, StringComparer.OrdinalIgnoreCase), Focus(), Downtime());
+
+    public Category CategoryOf(string appKey) => FindApp(appKey)?.Category ?? Categories.Guess(appKey);
+
+    // The app's name, or "Games" for a category's limit.
+    public string LimitName(string key) => Categories.FromKey(key) is { } c ? Categories.Label(c) : FindApp(key)?.Name ?? Sites.Name(key);
+
+    public void IgnoreTimer(string appKey, DateTimeOffset until)
+    {
+        if (Categories.FromKey(appKey) is { } c) _db.Execute("UPDATE category_timers SET ignore_until = ? WHERE category = ?", until.ToUnixTimeSeconds(), (int)c);
+        else _db.Execute("UPDATE timers SET ignore_until = ? WHERE app = ?", until.ToUnixTimeSeconds(), App(appKey).Id);
+    }
+
+    // Pass seven limits, Sunday first, for a different one each day. No minutes removes the timer.
+    public void SetTimer(string appKey, int? minutes, int[]? byDay = null)
+    {
+        var (table, column) = Categories.IsKey(appKey) ? ("category_timers", "category") : ("timers", "app");
+        long id = Categories.FromKey(appKey) is { } c ? (int)c : App(appKey).Id;
+        if (minutes is null or <= 0) { _db.Execute($"DELETE FROM {table} WHERE {column} = ?", id); return; }
+        var days = byDay is { Length: 7 } ? string.Join(',', byDay.Select(m => m.ToString(CultureInfo.InvariantCulture))) : null;
+        _db.Execute($"INSERT INTO {table} ({column}, minutes, days) VALUES (?, ?, ?) ON CONFLICT ({column}) DO UPDATE SET minutes = excluded.minutes, days = excluded.days, ignore_until = NULL",
+            id, minutes.Value, days);
     }
 
     public string? Setting(string key)
@@ -430,6 +480,46 @@ public sealed class Store : IDisposable
             SetSetting("bedtime.days", ((int)b.Window.Days).ToString(CultureInfo.InvariantCulture));
             SetSetting("bedtime.grayscale", b.Grayscale ? "1" : "0");
         });
+    }
+
+    public DowntimeSettings Downtime()
+    {
+        var d = DowntimeSettings.Default;
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ignored = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in _db.Query("SELECT a.key, d.allowed, d.ignore_until FROM downtime_apps d JOIN apps a ON a.id = d.app"))
+        {
+            if (r.Int(1) == 1) allowed.Add(r.Text(0));
+            if (!r.IsNull(2)) ignored[r.Text(0)] = DateTimeOffset.FromUnixTimeSeconds(r.Long(2));
+        }
+        return new DowntimeSettings(Setting("downtime.on") == "1",
+            new TimeWindow(ParseTime(Setting("downtime.start"), d.Window.Start), ParseTime(Setting("downtime.end"), d.Window.End),
+                int.TryParse(Setting("downtime.days"), out var days) ? (Days)days : d.Window.Days), allowed, ignored);
+    }
+
+    // The schedule only; SetDowntimeApp and IgnoreDowntime change the apps.
+    public void SetDowntime(bool enabled, TimeWindow window)
+    {
+        _db.Transaction(() =>
+        {
+            SetSetting("downtime.on", enabled ? "1" : "0");
+            SetSetting("downtime.start", window.Start.ToString("HH:mm", CultureInfo.InvariantCulture));
+            SetSetting("downtime.end", window.End.ToString("HH:mm", CultureInfo.InvariantCulture));
+            SetSetting("downtime.days", ((int)window.Days).ToString(CultureInfo.InvariantCulture));
+        });
+    }
+
+    public void SetDowntimeApp(string appKey, bool allowed) =>
+        _db.Execute("INSERT INTO downtime_apps (app, allowed) VALUES (?, ?) ON CONFLICT (app) DO UPDATE SET allowed = excluded.allowed", App(appKey).Id, allowed ? 1 : 0);
+
+    public void IgnoreDowntime(string appKey, DateTimeOffset until) =>
+        _db.Execute("INSERT INTO downtime_apps (app, ignore_until) VALUES (?, ?) ON CONFLICT (app) DO UPDATE SET ignore_until = excluded.ignore_until", App(appKey).Id, until.ToUnixTimeSeconds());
+
+    public DateTimeOffset ToInstant(DateTime local)
+    {
+        local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        while (_tz.IsInvalidTime(local)) local = local.AddMinutes(30);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, _tz), TimeSpan.Zero);
     }
 
     static TimeOnly ParseTime(string? s, TimeOnly fallback) =>

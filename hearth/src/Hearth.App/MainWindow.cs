@@ -58,7 +58,7 @@ internal sealed class MainWindow : Window
 
         _activity = new ActivityPage(this);
         _timers = new TimersPage(this);
-        _pages = [_activity, _timers, new BedtimePage(this), new FocusPage(this), new SettingsPage(this)];
+        _pages = [_activity, _timers, new DowntimePage(this), new BedtimePage(this), new FocusPage(this), new SettingsPage(this)];
         _current = _activity;
 
         _root.Background = Theme.Window;
@@ -93,12 +93,23 @@ internal sealed class MainWindow : Window
         };
         timer.Start();
 
+        // The tracker needs to know which day your weeks start on, for the weekly report.
+        var firstDay = ((int)CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek).ToString(CultureInfo.InvariantCulture);
+        if (Store.Setting("week.first") != firstDay) Store.SetSetting("week.first", firstDay);
+        // Opened again from a notification while this window was already open.
+        Activated += (_, _) =>
+        {
+            if (Store.Setting("open.page") is not { } wanted) return;
+            Store.SetSetting("open.page", null);
+            ShowPage(wanted);
+        };
+
         SourceInitialized += (_, _) => Native.StyleTitleBar(this);
         Closing += (_, _) => RememberWindow();
         PreviewKeyDown += (_, e) =>
         {
-            // Ctrl+1..5 jump between pages; F11 is full screen.
-            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key >= Key.D1 && e.Key <= Key.D5) { Show(_pages[e.Key - Key.D1]); e.Handled = true; }
+            // Ctrl+1..6 jump between pages; F11 is full screen.
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key >= Key.D1 && e.Key <= Key.D6) { Show(_pages[e.Key - Key.D1]); e.Handled = true; }
             else if (e.Key == Key.F11) { FullScreen(!_fullScreen); e.Handled = true; }
             else if (e.Key == Key.Escape && _fullScreen) { FullScreen(false); e.Handled = true; }
         };
@@ -222,6 +233,7 @@ internal sealed class MainWindow : Window
     public void ShowPage(string name)
     {
         if (name.Equals("week", StringComparison.OrdinalIgnoreCase)) { _activity.ShowWeek(); Show(_activity); return; }
+        if (name.Equals("report", StringComparison.OrdinalIgnoreCase)) { _activity.ShowReport(); Show(_activity); return; }
         var p = _pages.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || x.GetType().Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
         if (p is not null) Show(p);
     }

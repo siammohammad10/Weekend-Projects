@@ -8,7 +8,7 @@ const SECOND_LEVEL = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'n
   'com.cn', 'com.tw', 'com.hk', 'com.sg', 'co.kr', 'com.tr', 'com.pk', 'com.ng']);
 
 let port = null;
-let paused = new Map(); // site -> { reason, minutes }
+let paused = new Map(); // site -> { reason, minutes, limit }
 let focusOn = false;
 let lastSent = '';
 
@@ -75,7 +75,7 @@ function onState(msg) {
 }
 
 function pausedUrl(site, info, from) {
-  const q = new URLSearchParams({ site, reason: info.reason, minutes: String(info.minutes || 0), from });
+  const q = new URLSearchParams({ site, reason: info.reason, minutes: String(info.minutes || 0), limit: info.limit || site, from });
   return chrome.runtime.getURL('paused.html') + '?' + q.toString();
 }
 
@@ -99,10 +99,11 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
 });
 chrome.windows.onFocusChanged.addListener(() => report(true));
 
-// The paused page asks whether its site is still paused, and asks for Focus mode breaks.
+// The paused page asks whether its site is still paused, and asks for Focus mode breaks or to ignore a limit.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === 'isPaused') reply({ paused: paused.has(msg.site), connected: !!port });
   else if (msg?.type === 'break') { send({ type: 'break', minutes: msg.minutes || 5 }); reply({ ok: true }); }
+  else if (msg?.type === 'ignore') { send({ type: 'ignore', site: msg.site, minutes: msg.minutes }); reply({ ok: true }); }
 });
 
 // Keep the connection up: a heartbeat while the worker runs, and an alarm that wakes it if it stopped.

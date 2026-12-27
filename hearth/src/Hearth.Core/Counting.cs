@@ -98,6 +98,8 @@ public sealed class UsageCounter
     public double Pending(string key) =>
         _pending.Where(kv => string.Equals(kv.Key.Item2, key, StringComparison.OrdinalIgnoreCase)).Sum(kv => kv.Value.Seconds);
 
+    public double PendingWhere(Func<string, bool> matches) => _pending.Where(kv => matches(kv.Key.Item2)).Sum(kv => kv.Value.Seconds);
+
     public double PendingTotal() => _pending.Values.Sum(v => v.Seconds);
 
     public List<DateTimeOffset> TakeUnlocks()

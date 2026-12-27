@@ -11,8 +11,10 @@ namespace Hearth.Core;
 // From the extension:
 //   {"type":"active","browser":"chrome","site":"youtube.com"}   the site in the active tab, or null
 //   {"type":"break","minutes":5}                               a Focus mode break
+//   {"type":"ignore","site":"youtube.com","minutes":15}        ignore its limit; 0 minutes means for today
 // To the extension, after each message:
-//   {"type":"state","paused":[{"site":"youtube.com","reason":"timer","minutes":30}]}
+//   {"type":"state","paused":[{"site":"youtube.com","reason":"timer","minutes":30,"limit":"youtube.com"}]}
+// "limit" is what ran out: the site itself or its category, such as "Social".
 public sealed class NativeHost(Store store, Stream input, Stream output)
 {
     public const string Name = "com.siammohammad10.hearth";
@@ -46,6 +48,8 @@ public sealed class NativeHost(Store store, Stream input, Stream output)
 
     public static IEnumerable<string> AllowedIds(StoreIds stores) => ExtensionIds.Concat(stores.All).Distinct();
     const int MaxMessage = 64 * 1024;
+
+    string? _site;
 
     public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
 
@@ -114,6 +118,14 @@ public sealed class NativeHost(Store store, Stream input, Stream output)
             // Only keep a plain site name, in case anything else arrives.
             string? clean = site is null ? null : Sites.SiteOf("https://" + site.Trim().ToLowerInvariant() + "/");
             store.SetBrowserState(browser, clean, now);
+            _site = clean;
+        }
+        else if (type == "ignore" && minutes is >= 0 and <= 60 && site is not null)
+        {
+            var key = Sites.Key(site);
+            var verdict = Check(store.Rules(), key, now);
+            var until = minutes == 0 ? store.StartOf(Day(now).AddDays(1)) : now.AddMinutes(minutes);
+            if (verdict.LimitKey.Length > 0) store.IgnoreTimer(verdict.LimitKey, until);
         }
         else if (type == "break" && minutes is > 0 and <= 60)
         {
@@ -122,23 +134,24 @@ public sealed class NativeHost(Store store, Stream input, Stream output)
         }
     }
 
-    // Which sites are paused right now, by a timer that has run out or by Focus mode.
+    DateOnly Day(DateTimeOffset now) => DateOnly.FromDateTime(store.ToLocal(now));
+    Verdict Check(LimitRules rules, string key, DateTimeOffset now) =>
+        rules.Check(key, store.CategoryOf(key), k => store.UsedSeconds(k, Day(now)), now, store.ToLocal(now));
+
+    // Which sites are paused right now, by their own limit, their category's, or Focus mode.
     public byte[] State()
     {
         var now = Clock();
-        var today = DateOnly.FromDateTime(store.ToLocal(now));
-        var focus = store.Focus();
-        var paused = new List<(string Site, PauseReason Reason, int Minutes)>();
-        var timers = store.Timers().Where(t => Sites.IsSite(t.AppKey)).ToDictionary(t => t.AppKey, StringComparer.OrdinalIgnoreCase);
-        var keys = new HashSet<string>(timers.Keys, StringComparer.OrdinalIgnoreCase);
-        foreach (var k in focus.Apps) if (Sites.IsSite(k)) keys.Add(k);
-        foreach (var key in keys)
+        var rules = store.Rules();
+        var keys = new HashSet<string>(rules.Timers.Keys.Concat(rules.Focus.Apps).Where(Sites.IsSite), StringComparer.OrdinalIgnoreCase);
+        if (rules.Timers.Keys.Any(Categories.IsKey))
         {
-            timers.TryGetValue(key, out var timer);
-            long used = timer is null ? 0 : store.UsedSeconds(key, today);
-            var reason = Pausing.Check(key, used, timer, focus, now);
-            if (reason != PauseReason.None) paused.Add((Sites.Name(key), reason, timer?.MinutesPerDay ?? 0));
+            foreach (var app in store.AllApps()) if (Sites.IsSite(app.Key)) keys.Add(app.Key);
+            if (_site is not null) keys.Add(Sites.Key(_site));
         }
+        var paused = new List<(string Site, Verdict Why)>();
+        foreach (var key in keys)
+            if (Check(rules, key, now) is { Reason: not PauseReason.None } why) paused.Add((Sites.Name(key), why));
 
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -146,16 +159,17 @@ public sealed class NativeHost(Store store, Stream input, Stream output)
             w.WriteStartObject();
             w.WriteString("type", "state");
             w.WriteStartArray("paused");
-            foreach (var (s, reason, minutes) in paused.OrderBy(p => p.Site, StringComparer.Ordinal))
+            foreach (var (s, why) in paused.OrderBy(p => p.Site, StringComparer.Ordinal))
             {
                 w.WriteStartObject();
                 w.WriteString("site", s);
-                w.WriteString("reason", reason == PauseReason.Focus ? "focus" : "timer");
-                w.WriteNumber("minutes", minutes);
+                w.WriteString("reason", why.Reason == PauseReason.Focus ? "focus" : "timer");
+                w.WriteNumber("minutes", why.Minutes);
+                if (why.LimitKey.Length > 0) w.WriteString("limit", store.LimitName(why.LimitKey));
                 w.WriteEndObject();
             }
             w.WriteEndArray();
-            w.WriteBoolean("focusOn", focus.IsActive(now));
+            w.WriteBoolean("focusOn", rules.Focus.IsActive(now));
             w.WriteEndObject();
         }
         return ms.ToArray();

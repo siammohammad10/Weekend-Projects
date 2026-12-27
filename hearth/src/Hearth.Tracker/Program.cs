@@ -31,8 +31,8 @@ internal static unsafe class Program
     static DateOnly _today;
     static readonly Dictionary<string, long> SavedToday = new(StringComparer.OrdinalIgnoreCase);
 
-    static Dictionary<string, AppTimer> _timers = new(StringComparer.OrdinalIgnoreCase);
-    static FocusSettings _focus = FocusSettings.Default;
+    static LimitRules _rules = null!;
+    static readonly Dictionary<string, Category> CategoryCache = new(StringComparer.OrdinalIgnoreCase);
     static BedtimeSettings _bedtime = BedtimeSettings.Default;
     static readonly Grayscale Gray = new();
 
@@ -40,6 +40,8 @@ internal static unsafe class Program
     static readonly Dictionary<string, (Process Process, long At)> Covers = new(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, DateOnly> Warned = new(StringComparer.OrdinalIgnoreCase);
     static string _dbPath = "";
+    static string? _noticePage;   // what clicking the last notification opens
+    static long _lastReportCheck = -60_000;
     static int _keysChanged;
 
     static long _exitAfter = -1, _startedAt;
@@ -157,6 +159,7 @@ internal static unsafe class Program
                 case TrayMessage:
                     int ev = (int)(lParam & 0xFFFF);
                     if (ev == WM_LBUTTONUP) OpenDashboard();
+                    else if (ev == NIN_BALLOONUSERCLICK) OpenDashboard(_noticePage);
                     else if (ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU) ShowMenu();
                     return IntPtr.Zero;
                 case WM_DESTROY:
@@ -191,11 +194,13 @@ internal static unsafe class Program
         InBrowser.Add(app is not null && Sites.IsSite(app.Key) ? sample with { AppKey = program!.Key, AppName = program.Name } : sample with { AppKey = null, AppName = null });
 
         long tick = Environment.TickCount64;
-        if (_store.Today() != _today) { Save(); _today = _store.Today(); SavedToday.Clear(); }
+        if (_store.Today() != _today) { Save(); _today = _store.Today(); _dataVersion = -1; ReloadSettings(); }
         if (tick - _lastSave >= 30_000) Save();
         if (tick - _lastSettingsCheck >= 900) { _lastSettingsCheck = tick; ReloadSettings(); }
 
         CheckPaused(program, now);
+        WarnBeforeDowntime(now);
+        if (tick - _lastReportCheck >= 60_000 && !_locked && _displayOn) { _lastReportCheck = tick; OfferReport(); }
 #if WINDOWS10_0_19041_0_OR_GREATER
         if (_packaged && tick - _lastNotificationPoll >= 10_000)
         {
@@ -228,8 +233,7 @@ internal static unsafe class Program
         catch (Exception e) { Log(e); return; }
         if (_store.KeysChanged != _keysChanged) { _keysChanged = _store.KeysChanged; _dataVersion = -1; }
         // What was just saved is no longer pending, so read the totals again from the file next time.
-        foreach (var u in usage) SavedToday.Remove(u.AppKey);
-        foreach (var u in sites) SavedToday.Remove(u.AppKey);
+        if (usage.Count > 0) SavedToday.Clear();
         _todayCacheAt = -1;
     }
 
@@ -240,7 +244,16 @@ internal static unsafe class Program
             saved = _store.UsedSeconds(key, _today);
             SavedToday[key] = saved;
         }
-        return saved + (long)(Counter.Pending(key) + InBrowser.Pending(key));
+        double pending = Categories.FromKey(key) is { } category
+            ? Counter.PendingWhere(k => !Apps.AlwaysAllowed(k) && CategoryOf(k) == category)
+            : Counter.Pending(key) + InBrowser.Pending(key);
+        return saved + (long)pending;
+    }
+
+    static Category CategoryOf(string key)
+    {
+        if (!CategoryCache.TryGetValue(key, out var c)) CategoryCache[key] = c = _store.CategoryOf(key);
+        return c;
     }
 
     static long _todayCache, _todayCacheAt = -1;
@@ -257,35 +270,65 @@ internal static unsafe class Program
         if (v == _dataVersion) return;
         _dataVersion = v;
         SavedToday.Clear();
-        _timers = _store.Timers().ToDictionary(t => t.AppKey, StringComparer.OrdinalIgnoreCase);
-        _focus = _store.Focus();
+        CategoryCache.Clear();
+        _rules = _store.Rules();
         _bedtime = _store.Bedtime();
     }
 
-    // ---------- timers and Focus mode ----------
+    // ---------- limits, Focus mode and downtime ----------
 
     static void CheckPaused(ForegroundApp? app, DateTimeOffset now)
     {
         if (app is null || _locked) return;
-        _timers.TryGetValue(app.Key, out var timer);
-        if (timer is null && !_focus.IsActive(now)) return;
-        long used = timer is null ? 0 : UsedToday(app.Key);
-        if (Pausing.Check(app.Key, used, timer, _focus, now) != PauseReason.None)
+        var category = CategoryOf(app.Key);
+        var local = _store.ToLocal(now);
+        var why = _rules.Check(app.Key, category, UsedToday, now, local);
+        if (why.Reason != PauseReason.None)
         {
             // The cover goes by what's in the database, so make sure the last seconds are there.
-            if (timer is not null) Save();
+            if (why.LimitKey.Length > 0) Save();
             StartCover(app);
             return;
         }
-        if (timer is null || Apps.AlwaysAllowed(app.Key)) return;
-        double left = Pausing.SecondsLeft(used, timer, now);
-        // Have the cover ready a little early, so it's there the moment the time is up.
-        if (left <= 12) StartCover(app);
-        if (left <= 300 && left > 60 && timer.MinutesPerDay > 5 && !timer.IsIgnored(now) && Warned.GetValueOrDefault(app.Key) != _today)
+        // Have the cover ready a little early, so it's there the moment the time is up or downtime starts.
+        var soon = TimeSpan.FromSeconds(12);
+        if (!Apps.AlwaysAllowed(app.Key) && _rules.Downtime.Pauses(app.Key, now + soon, local + soon)) StartCover(app);
+        if (_rules.Next(app.Key, category, UsedToday, now) is not { } next) return;
+        if (next.Seconds <= soon.TotalSeconds) StartCover(app);
+        var limit = next.Limit;
+        if (next.Seconds <= 300 && next.Seconds > 60 && limit.MinutesPerDay > 5 && !limit.IsIgnored(now) && Warned.GetValueOrDefault(limit.AppKey) != _today)
         {
-            Warned[app.Key] = _today;
-            _tray.Notify("Time limit", $"{(int)Math.Ceiling(left / 60)} minutes left for {app.Name} today.");
+            Warned[limit.AppKey] = _today;
+            var name = Categories.IsKey(limit.AppKey) ? _store.LimitName(limit.AppKey) : app.Name;
+            Notify("Time limit", $"{(int)Math.Ceiling(next.Seconds / 60)} minutes left for {name} today.", "timers");
         }
+    }
+
+    static void WarnBeforeDowntime(DateTimeOffset now)
+    {
+        var d = _rules.Downtime;
+        var local = _store.ToLocal(now);
+        if (!d.Enabled || _locked || d.IsActive(local) || !d.IsActive(local.AddMinutes(5)) || Warned.GetValueOrDefault("downtime") == _today) return;
+        Warned["downtime"] = _today;
+        Notify("Downtime starts soon", "In 5 minutes, only the apps you allow will work.", "downtime");
+    }
+
+    // Once a week, on the first morning you're at the PC after the week ends.
+    static void OfferReport()
+    {
+        if (_store.Setting("report.on") == "0") return;
+        var first = int.TryParse(_store.Setting("week.first"), out var f) && f is >= 0 and <= 6 ? (DayOfWeek)f : DayOfWeek.Sunday;
+        if (WeekReport.Due(_store.Now(), first, _store.Setting("report.shown")) is not { } start) return;
+        var report = WeekReport.Make(_store, start);
+        if (report.Total == 0) return;
+        _store.SetSetting("report.shown", start.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        Notify("Your weekly report", report.Sentence(), "report");
+    }
+
+    static void Notify(string title, string text, string page)
+    {
+        _noticePage = page;
+        _tray.Notify(title, text);
     }
 
     static void StartCover(ForegroundApp app)
@@ -325,11 +368,13 @@ internal static unsafe class Program
         else if (cmd == CmdQuit) DestroyWindow(_hwnd);
     }
 
-    static void OpenDashboard()
+    static void OpenDashboard(string? page = null)
     {
         var exe = Path.Combine(AppContext.BaseDirectory, "Hearth.exe");
         if (!File.Exists(exe)) return;
-        try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false }); }
+        var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+        if (page is not null) { start.ArgumentList.Add("--page"); start.ArgumentList.Add(page); }
+        try { Process.Start(start); }
         catch (Exception e) { Log(e); }
     }
 

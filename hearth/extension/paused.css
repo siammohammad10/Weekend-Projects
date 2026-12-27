@@ -17,4 +17,7 @@ button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; paddin
   background: var(--fill); color: var(--text); }
 button.primary { background: var(--accent); color: #fff; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+#choices { margin-top: 10px; }
+#choices button { width: 232px; }
 .small { font-size: 13px; margin: 18px 0 0; }

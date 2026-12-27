@@ -16,6 +16,59 @@ internal abstract class Page(MainWindow main)
     public abstract UIElement Build();
     // The part below the page's own header, for changes that keep the header still.
     public FrameworkElement? Body { get; protected set; }
+
+    // Turning a schedule on, its hours and its days: the same card for bedtime and downtime.
+    // Changes are functions of what's saved, so two quick ones both count.
+    protected Border ScheduleCard(string title, bool enabled, TimeWindow w, Action<bool> turn, Action<Func<TimeWindow, TimeWindow>> change)
+    {
+        string Show(TimeOnly t) => t.ToString("t", CultureInfo.CurrentCulture);
+        void Save(Func<TimeWindow, TimeWindow> f) { change(f); Main.Refresh(Change.Body); }
+        var days = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var d in OrderedDays())
+            days.Children.Add(Chip(CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedDayName(d), w.Days.Has(d), () => Save(x => x with { Days = x.Days ^ DaysExt.Of(d) })));
+        return Card(Stack(
+            Row(Stack(T(title, 15, Theme.SemiBold), T(enabled ? $"{w.Days.Describe()}, {Show(w.Start)} to {Show(w.End)}" : "Off", 13, Theme.Regular, Theme.Secondary)),
+                Switch(enabled, on => { turn(on); Main.RefreshSoon(); }, title)),
+            Divider(),
+            Row(T("Starts", 14, Theme.Medium), Stepper(Show(w.Start), () => Save(x => x with { Start = x.Start.AddMinutes(-15) }), () => Save(x => x with { Start = x.Start.AddMinutes(15) }), "start time")),
+            Row(T("Ends", 14, Theme.Medium), Stepper(Show(w.End), () => Save(x => x with { End = x.End.AddMinutes(-15) }), () => Save(x => x with { End = x.End.AddMinutes(15) }), "end time")).With(r => r.Margin = new Thickness(0, 10, 0, 0)),
+            Divider(),
+            T("Days", 14, Theme.Medium),
+            days));
+    }
+
+    protected static IEnumerable<DayOfWeek> OrderedDays()
+    {
+        var first = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+        for (int i = 0; i < 7; i++) yield return (DayOfWeek)(((int)first + i) % 7);
+    }
+
+    // Apps used in the last week, plus any already chosen, each with a switch.
+    protected UIElement AppSwitches(IEnumerable<string> chosen, bool sites, Action<string, bool> set, Func<string, string> what)
+    {
+        var on = new HashSet<string>(chosen, StringComparer.OrdinalIgnoreCase);
+        var apps = Store.Week(Store.Today().AddDays(-6)).Apps.Select(a => a.App).ToList();
+        foreach (var key in on)
+            if (!apps.Any(a => string.Equals(a.Key, key, StringComparison.OrdinalIgnoreCase)) && Store.FindApp(key) is { } extra) apps.Add(extra);
+        var list = Stack();
+        foreach (var app in apps.Where(a => !Apps.AlwaysAllowed(a.Key) && (sites || !Sites.IsSite(a.Key))).Take(40))
+        {
+            var row = new Grid { Margin = new Thickness(10, 6, 10, 6) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(Native.IconView(app.Key, app.Name, app.Category, 30));
+            var name = Stack(T(app.Name, 14, Theme.SemiBold), T(Categories.Label(app.Category), 12, Theme.Regular, Theme.Secondary));
+            Grid.SetColumn(name, 1);
+            row.Children.Add(name);
+            var sw = Switch(on.Contains(app.Key), v => { set(app.Key, v); Main.RefreshSoon(); }, what(app.Name));
+            Grid.SetColumn(sw, 2);
+            row.Children.Add(sw);
+            list.Children.Add(row);
+        }
+        if (list.Children.Count == 0) list.Children.Add(T("Apps you've used in the last week show up here.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10)));
+        return list;
+    }
 }
 
 // ---------------------------------------------------------------- activity
@@ -25,52 +78,128 @@ internal sealed class ActivityPage(MainWindow main) : Page(main)
     public override string Name => "Activity";
     public override string Glyph => GlyphActivity;
 
-    bool _week;
+    enum View { Day, Week, Report }
+    View _view;
     DateOnly _day = main.Store.Today();
     bool _showAllApps;
 
-    public void ShowDay(DateOnly d) { _week = false; _day = d; }
-    public void ShowWeek() { _week = true; }
+    public void ShowDay(DateOnly d) { _view = View.Day; _day = d; }
+    public void ShowWeek() { _view = View.Week; }
+    public void ShowReport() { _view = View.Report; _day = Store.Today().AddDays(-7); }
 
-    DateOnly WeekStart(DateOnly d)
-    {
-        // Weeks start on the user's first day of the week.
-        var first = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
-        int back = ((int)d.DayOfWeek - (int)first + 7) % 7;
-        return d.AddDays(-back);
-    }
+    // Weeks start on the user's first day of the week.
+    static DateOnly WeekStart(DateOnly d) => WeekReport.WeekStart(d, CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek);
 
     public override UIElement Build()
     {
         var today = Store.Today();
         var page = Stack();
 
-        // Header: title, Day | Week, and arrows to move through days or weeks.
+        // Header: title, Day | Week | Report, and arrows to move through days or weeks.
+        bool weekly = _view != View.Day;
+        // A report needs a finished week.
+        var last = _view == View.Report ? WeekStart(today).AddDays(-1) : today;
+        _day = Min(_day, last);
         var nav = Stack(Orientation.Horizontal,
-            Btn("‹", () => { _day = _day.AddDays(_week ? -7 : -1); Main.Refresh(Change.Body, enter: true, -1); }, Kind.Plain, 22).With(b => System.Windows.Automation.AutomationProperties.SetName(b, _week ? "Previous week" : "Previous day")),
+            Btn("‹", () => { _day = _day.AddDays(weekly ? -7 : -1); Main.Refresh(Change.Body, enter: true, -1); }, Kind.Plain, 22).With(b => System.Windows.Automation.AutomationProperties.SetName(b, weekly ? "Previous week" : "Previous day")),
             T(DateLabel(today), 15, Theme.SemiBold).With(t => { t.VerticalAlignment = VerticalAlignment.Center; t.MinWidth = 150; t.TextAlignment = TextAlignment.Center; }),
-            Btn("›", () => { _day = Min(_day.AddDays(_week ? 7 : 1), today); Main.Refresh(Change.Body, enter: true, 1); }, Kind.Plain, 22).With(b =>
+            Btn("›", () => { _day = Min(_day.AddDays(weekly ? 7 : 1), last); Main.Refresh(Change.Body, enter: true, 1); }, Kind.Plain, 22).With(b =>
             {
-                b.IsEnabled = _week ? WeekStart(_day) < WeekStart(today) : _day < today;
-                System.Windows.Automation.AutomationProperties.SetName(b, _week ? "Next week" : "Next day");
+                b.IsEnabled = weekly ? WeekStart(_day) < WeekStart(last) : _day < today;
+                System.Windows.Automation.AutomationProperties.SetName(b, weekly ? "Next week" : "Next day");
             }));
-        page.Children.Add(Row(Title("Activity"), Segmented(["Day", "Week"], _week ? 1 : 0, i => { _week = i == 1; Main.Refresh(Change.Body, enter: true, _week ? 1 : -1); })));
+        page.Children.Add(Row(Title("Activity"), Segmented(["Day", "Week", "Report"], (int)_view, i =>
+        {
+            int from = (int)_view;
+            _view = (View)i;
+            Main.Refresh(Change.Body, enter: true, i > from ? 1 : -1);
+        })));
         page.Children.Add(nav.With(n => n.Margin = new Thickness(-8, 4, 0, 16)));
 
         // Chart and unlocks on the left, the apps on the right.
-        var left = Stack(SectionLabel(_week ? "Daily average" : "Screen time", 0));
+        var left = Stack(SectionLabel(_view == View.Day ? "Screen time" : "Daily average", 0));
         var right = Stack(SectionLabel("Most used", 0));
-        if (_week) BuildWeek(left, right, today); else BuildDay(left, right, today);
+        if (_view == View.Day) BuildDay(left, right, today);
+        else if (_view == View.Week) BuildWeek(left, right, today);
+        else BuildReport(left, right);
         Body = new Columns(left, right) { LeftShare = 0.56 };
         page.Children.Add(Body);
         return page;
+    }
+
+    // Last week next to the week before.
+    void BuildReport(StackPanel left, StackPanel right)
+    {
+        var r = WeekReport.Make(Store, WeekStart(_day));
+        if (r.Total == 0)
+        {
+            left.Children.Add(Card(T("Nothing was counted that week. Your first report comes after your first full week.", 14, Theme.Regular, Theme.Secondary, TextWrapping.Wrap)));
+            right.Children.Add(Card(AppList([]), 8));
+            return;
+        }
+
+        var card = Stack(T(Format.Duration(r.Average), 40, Theme.Bold).With(t => t.Margin = new Thickness(0, -4, 0, 0)));
+        card.Children.Add(T(r.Change switch
+        {
+            null => "No earlier week to compare with yet",
+            { } c when Math.Abs(c) < 0.01 => "About the same as the week before",
+            { } c => $"{(c > 0 ? "↑" : "↓")} {Math.Abs(c).ToString("P0", CultureInfo.CurrentCulture)} {(c > 0 ? "more" : "less")} than the week before",
+        }, 13, Theme.Medium, Theme.Secondary));
+        long max = Math.Max(r.Average, r.PreviousAverage ?? 0);
+        card.Children.Add(CompareBar(DateLabel(Store.Today()), r.Average, max, Theme.Accent).With(b => b.Margin = new Thickness(0, 20, 0, 0)));
+        if (r.PreviousAverage is { } before) card.Children.Add(CompareBar("Week before", before, max, Theme.CategoryBrush(Category.Other)).With(b => b.Margin = new Thickness(0, 14, 0, 0)));
+        left.Children.Add(Card(card));
+
+        left.Children.Add(SectionLabel("The week"));
+        UIElement Fact(string name, string value) => Row(T(name, 14, Theme.Medium), T(value, 14, Theme.Medium, Theme.Secondary));
+        var facts = Stack(Fact("Total", Format.Duration(r.Total)));
+        void Add(string name, string value) { facts.Children.Add(Divider()); facts.Children.Add(Fact(name, value)); }
+        if (r.BusiestDay is { } busiest) Add("Longest day", $"{busiest.ToString("dddd", CultureInfo.CurrentCulture)}, {Format.Duration(r.BusiestSeconds)}");
+        if (r.TopCategory is { } top) Add("Top category", $"{Categories.Label(top)}, {Format.Duration(r.TopCategorySeconds)}");
+        Add("Unlocks", $"About {r.UnlocksPerDay} a day");
+        left.Children.Add(Card(facts));
+
+        right.Children.Clear();
+        right.Children.Add(SectionLabel("Most used, average a day", 0));
+        right.Children.Add(Card(ChangeRows(r.Apps.Take(5), a => Format.Duration(a.Seconds)), 8));
+        if (r.Changes.Count > 0)
+        {
+            right.Children.Add(SectionLabel("Changed the most"));
+            right.Children.Add(Card(ChangeRows(r.Changes.Take(5), a => $"{(a.Change > 0 ? "↑" : "↓")} {Format.Duration(Math.Abs(a.Change))} a day"), 8));
+        }
+    }
+
+    static StackPanel CompareBar(string name, long seconds, long max, Brush color)
+    {
+        var bar = new Border { Height = 10, CornerRadius = new CornerRadius(5), Background = color, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        Motion.Grow(bar, upwards: false);
+        var host = new Grid { Children = { bar } };
+        host.SizeChanged += (_, e) => bar.Width = Math.Max(10, e.NewSize.Width * seconds / Math.Max(1, max));
+        return Stack(Row(T(name, 14, Theme.Medium), T(Format.Duration(seconds), 14, Theme.Medium, Theme.Secondary)), host);
+    }
+
+    UIElement ChangeRows(IEnumerable<AppChange> apps, Func<AppChange, string> value)
+    {
+        var list = Stack();
+        foreach (var a in apps)
+        {
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(Native.IconView(a.App.Key, a.App.Name, a.App.Category, 30));
+            var info = Row(Stack(T(a.App.Name, 14, Theme.SemiBold), T(Categories.Label(a.App.Category), 12, Theme.Regular, Theme.Secondary)), T(value(a), 14, Theme.Medium, Theme.Secondary));
+            Grid.SetColumn(info, 1);
+            row.Children.Add(info);
+            list.Children.Add(RowButton(row, () => Main.ShowTimers(a.App.Key)).With(b => b.ToolTip = $"Set a timer for {a.App.Name}"));
+        }
+        return list;
     }
 
     static DateOnly Min(DateOnly a, DateOnly b) => a < b ? a : b;
 
     string DateLabel(DateOnly today)
     {
-        if (_week)
+        if (_view != View.Day)
         {
             var start = WeekStart(_day);
             if (start == WeekStart(today)) return "This week";
@@ -221,37 +350,41 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
     public override string Name => "App timers";
     public override string Glyph => GlyphTimer;
 
-    string? _editing;          // app being given a timer
+    string? _editing;          // the app or category being given a timer
+    bool _categories;          // which list to pick from
 
-    public void Edit(string appKey) => _editing = appKey;
+    public void Edit(string key) => _editing = key;
 
     static readonly int[] Presets = [15, 30, 45, 60, 90, 120, 180];
 
     public override UIElement Build()
     {
         var page = Stack(Title("App timers"),
-            Caption("Give an app or a website a daily limit. When the time is up, it's paused for the rest of the day, and it starts again at midnight. Websites need the browser extension (see Settings)."));
+            Caption("Give an app, a website or a whole category a daily limit. When the time is up, it's paused until midnight. Websites need the browser extension (see Settings)."));
         var today = Store.Today();
+        var now = DateTimeOffset.UtcNow;
         var timers = Store.Timers();
 
-        // Your timers on the left; on the right, the one being changed or the apps you can add one for.
+        // Your timers on the left; on the right, the one being changed or what you can add one for.
         var left = Stack(SectionLabel("Timers", 0));
         var right = _editing is { } key
             ? Stack(SectionLabel("Timer", 0), Card(Editor(key, timers.FirstOrDefault(t => string.Equals(t.AppKey, key, StringComparison.OrdinalIgnoreCase)))))
             : Stack(SectionLabel("Add a timer", 0), Card(Picker(timers), 8));
 
         var list = Stack();
-        if (timers.Count == 0) list.Children.Add(T("No app timers yet.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10, 8, 10, 8)));
-        foreach (var t in timers.OrderBy(t => Store.FindApp(t.AppKey)?.Name, StringComparer.CurrentCultureIgnoreCase))
+        if (timers.Count == 0) list.Children.Add(T("No timers yet.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10, 8, 10, 8)));
+        // Categories first, then apps, each by name.
+        foreach (var t in timers.OrderBy(t => !Categories.IsKey(t.AppKey)).ThenBy(t => Store.LimitName(t.AppKey), StringComparer.CurrentCultureIgnoreCase))
         {
-            var app = Store.FindApp(t.AppKey);
-            if (app is null) continue;
-            long used = Store.UsedSeconds(t.AppKey, today);
-            long remaining = t.MinutesPerDay * 60L - used;
-            var status = t.IsIgnored(DateTimeOffset.UtcNow) && remaining <= 0
-                ? t.IgnoreUntil >= Store.StartOf(today.AddDays(1)) ? "Limit ignored for today" : $"Limit ignored until {Store.ToLocal(t.IgnoreUntil!.Value).ToString("t", CultureInfo.CurrentCulture)}"
-                : remaining > 0 ? $"{Format.Duration(remaining)} left today" : "Paused for the rest of today";
-            list.Children.Add(RowButton(AppRow(app, $"{Format.Minutes(t.MinutesPerDay)} a day", status, remaining <= 0 && !t.IsIgnored(DateTimeOffset.UtcNow)), () => { _editing = t.AppKey; Main.Refresh(Change.Body); }, string.Equals(_editing, t.AppKey, StringComparison.OrdinalIgnoreCase)));
+            long remaining = t.MinutesPerDay * 60L - Store.UsedSeconds(t.AppKey, today);
+            bool ignored = t.IsIgnored(now), paused = t.IsLimited && remaining <= 0 && !ignored;
+            var status = !t.IsLimited ? "No limit today"
+                : remaining > 0 ? $"{Format.Duration(remaining)} left today"
+                : !ignored ? "Paused for today"
+                : t.IgnoreUntil >= Store.StartOf(today.AddDays(1)) ? "Ignored for today"
+                : $"Ignored until {Store.ToLocal(t.IgnoreUntil!.Value).ToString("t", CultureInfo.CurrentCulture)}";
+            list.Children.Add(RowButton(LimitRow(t.AppKey, t.Describe(), status, paused), () => { _editing = t.AppKey; Main.Refresh(Change.Body); },
+                string.Equals(_editing, t.AppKey, StringComparison.OrdinalIgnoreCase)));
         }
         left.Children.Add(Card(list, 8));
         Body = new Columns(left, right) { RightFirst = _editing is not null, Margin = new Thickness(0, 22, 0, 0) };
@@ -259,19 +392,26 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
         return page;
     }
 
-    Grid AppRow(AppRow app, string main, string? right, bool warn = false)
+    Grid LimitRow(string key, string line, string? right, bool warn = false)
     {
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(Native.IconView(app.Key, app.Name, app.Category, 30));
-        var info = Stack(T(app.Name, 14, Theme.SemiBold), T(main, 12, Theme.Regular, Theme.Secondary));
+        if (Categories.FromKey(key) is { } category)
+            row.Children.Add(new Border
+            {
+                Width = 30, Height = 30, CornerRadius = new CornerRadius(8), Background = Theme.CategoryBrush(category),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                Child = Glyph(GlyphCategory, Brushes.White, 14),
+            });
+        else row.Children.Add(Native.IconView(key, Store.LimitName(key), Store.CategoryOf(key), 30));
+        var info = Stack(T(Store.LimitName(key), 14, Theme.SemiBold), T(line, 12, Theme.Regular, Theme.Secondary));
         Grid.SetColumn(info, 1);
         row.Children.Add(info);
         if (right is not null)
         {
-            var r = T(right, 13, Theme.Medium, warn ? Theme.Danger : Theme.Secondary).With(t => t.VerticalAlignment = VerticalAlignment.Center);
+            var r = T(right, 13, Theme.Medium, warn ? Theme.Danger : Theme.Secondary).With(t => { t.VerticalAlignment = VerticalAlignment.Center; t.Margin = new Thickness(12, 0, 0, 0); });
             Grid.SetColumn(r, 2);
             row.Children.Add(r);
         }
@@ -280,45 +420,103 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
 
     UIElement Picker(List<AppTimer> timers)
     {
-        var today = Store.Today();
-        var week = Store.Week(today.AddDays(-6));
+        var week = Store.Week(Store.Today().AddDays(-6));
         var have = new HashSet<string>(timers.Select(t => t.AppKey), StringComparer.OrdinalIgnoreCase);
-        var list = Stack();
+        var list = Stack(Segmented(["Apps and websites", "Categories"], _categories ? 1 : 0, i => { _categories = i == 1; Main.Refresh(Change.Body); })
+            .With(s => { s.Margin = new Thickness(8, 6, 8, 8); s.HorizontalAlignment = HorizontalAlignment.Left; }));
+        void Add(string key, long seconds) => list.Children.Add(RowButton(LimitRow(key, seconds == 0 ? "Not used in the last week" : $"{Format.Duration(seconds / 7)} a day on average", null),
+            () => { _editing = key; Main.Refresh(Change.Body); }));
+
+        if (_categories)
+        {
+            var used = Enum.GetValues<Category>().Select(c => (Key: Categories.Key(c),
+                Seconds: week.Apps.Where(a => a.App.Category == c && !Apps.AlwaysAllowed(a.App.Key)).Sum(a => a.Seconds)));
+            foreach (var (key, seconds) in used.Where(c => !have.Contains(c.Key)).OrderByDescending(c => c.Seconds)) Add(key, seconds);
+            list.Children.Add(Caption("A category's limit covers everything in it together. You can move an app to another category in Settings.").With(c => c.Margin = new Thickness(10, 8, 10, 8)));
+            return list;
+        }
         var apps = week.Apps.Where(a => !have.Contains(a.App.Key) && !Apps.AlwaysAllowed(a.App.Key)).ToList();
         if (apps.Count == 0) list.Children.Add(T("Apps you've used in the last week show up here.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10)));
-        foreach (var a in apps.Take(30))
-            list.Children.Add(RowButton(AppRow(a.App, $"{Format.Duration(a.Seconds / 7)} a day on average", null), () => { _editing = a.App.Key; Main.Refresh(Change.Body); }));
+        foreach (var a in apps.Take(30)) Add(a.App.Key, a.Seconds);
         return list;
     }
 
     int _draftMinutes;
+    int[]? _draftDays;
     string? _draftFor;
+
+    // Small steps for short limits, quarter hours for long ones.
+    static int Less(int m) => m <= 5 ? Math.Max(1, m - 1) : m <= 60 ? m - 5 : m >= AppTimer.NoLimit ? 23 * 60 : m - 15;
+    static int More(int m, int max) => Math.Min(max, m < 5 ? m + 1 : m < 60 ? m + 5 : m >= 23 * 60 ? AppTimer.NoLimit : m + 15);
+
+    void Done() { _editing = null; _draftFor = null; Main.Refresh(Change.Body); }
 
     UIElement Editor(string key, AppTimer? existing)
     {
-        var app = Store.App(key);
-        if (_draftFor != key) { _draftFor = key; _draftMinutes = existing?.MinutesPerDay ?? 60; }
-        var chips = new WrapPanel { Margin = new Thickness(0, 14, 0, 4) };
-        foreach (var m in Presets) chips.Children.Add(Chip(Format.Minutes(m), _draftMinutes == m, () => { _draftMinutes = m; Main.Refresh(Change.Body); }));
-        var stepper = Stepper(Format.Minutes(_draftMinutes),
-            () => { _draftMinutes = _draftMinutes <= 5 ? Math.Max(1, _draftMinutes - 1) : Math.Max(5, _draftMinutes - 5); Main.Refresh(Change.Body); },
-            () => { _draftMinutes = _draftMinutes < 5 ? _draftMinutes + 1 : Math.Min(23 * 60, _draftMinutes + 5); Main.Refresh(Change.Body); }, "limit");
-        var buttons = Stack(Orientation.Horizontal,
-            Btn(existing is null ? "Add timer" : "Save", () =>
+        if (_draftFor != key)
+        {
+            _draftFor = key;
+            _draftDays = existing?.ByDay?.ToArray();
+            _draftMinutes = existing is null || existing.ByDay is not null ? 60 : existing.MinutesPerDay;
+        }
+        void Set(Action change) { change(); Main.Refresh(Change.Body); }
+
+        var limit = Stack(Segmented(["Every day", "By day"], _draftDays is null ? 0 : 1, i => Set(() =>
+                _draftDays = i == 1 ? Enumerable.Repeat(_draftMinutes, 7).ToArray() : null)).With(s => { s.HorizontalAlignment = HorizontalAlignment.Left; s.Margin = new Thickness(0, 16, 0, 14); }));
+        if (_draftDays is { } days)
+        {
+            foreach (var d in OrderedDays())
             {
-                Store.SetTimer(key, _draftMinutes);
-                _editing = null; _draftFor = null;
-                Main.Refresh(Change.Body);
-            }, Kind.Primary),
-            Btn("Cancel", () => { _editing = null; _draftFor = null; Main.Refresh(Change.Body); }).With(b => b.Margin = new Thickness(8, 0, 0, 0)));
+                int i = (int)d;
+                var name = CultureInfo.CurrentCulture.DateTimeFormat.GetDayName(d);
+                limit.Children.Add(Row(T(name, 14, Theme.Medium), Stepper(AppTimer.Show(days[i]), () => Set(() => days[i] = Less(days[i])), () => Set(() => days[i] = More(days[i], AppTimer.NoLimit)),
+                    $"time on {name}", "Less", "More")).With(r => r.Margin = new Thickness(0, 0, 0, 8)));
+            }
+        }
+        else
+        {
+            var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            foreach (var m in Presets) chips.Children.Add(Chip(Format.Minutes(m), _draftMinutes == m, () => Set(() => _draftMinutes = m)));
+            limit.Children.Add(chips);
+            limit.Children.Add(Row(T("Daily limit", 14, Theme.Medium), Stepper(Format.Minutes(_draftMinutes),
+                () => Set(() => _draftMinutes = Less(_draftMinutes)), () => Set(() => _draftMinutes = More(_draftMinutes, 23 * 60)), "time", "Less", "More")));
+        }
+
+        var buttons = Stack(Orientation.Horizontal,
+            Btn(existing is null ? "Add timer" : "Save", () => { Store.SetTimer(key, _draftDays?[1] ?? _draftMinutes, _draftDays); Done(); }, Kind.Primary),
+            Btn("Cancel", Done).With(b => b.Margin = new Thickness(8, 0, 0, 0)));
         if (existing is not null)
-            buttons.Children.Add(Btn("Delete timer", () => { Store.SetTimer(key, null); _editing = null; _draftFor = null; Main.Refresh(Change.Body); }, Kind.Danger).With(b => b.Margin = new Thickness(8, 0, 0, 0)));
-        long used = Store.UsedSeconds(key, Store.Today());
+            buttons.Children.Add(Btn("Delete timer", () => { Store.SetTimer(key, null); Done(); }, Kind.Danger).With(b => b.Margin = new Thickness(8, 0, 0, 0)));
         return Stack(
-            AppRow(app, $"Used {Format.Duration(used)} today", null),
-            chips,
-            Row(T("Daily limit", 14, Theme.Medium), stepper),
+            LimitRow(key, $"Used {Format.Duration(Store.UsedSeconds(key, Store.Today()))} today", null),
+            limit,
             buttons.With(b => b.Margin = new Thickness(0, 18, 0, 0)));
+    }
+}
+
+// ---------------------------------------------------------------- downtime
+
+internal sealed class DowntimePage(MainWindow main) : Page(main)
+{
+    public override string Name => "Downtime";
+    public override string Glyph => GlyphClock;
+
+    public override UIElement Build()
+    {
+        var d = Store.Downtime();
+        var page = Stack(Title("Downtime"),
+            Caption("Time away from the screen. During downtime, only the apps you allow here work, and everything else is paused. You get a notification 5 minutes before it starts."));
+        var left = Stack(SectionLabel("Schedule", 0), ScheduleCard("Use downtime", d.Enabled, d.Window,
+            on => Store.SetDowntime(on, Store.Downtime().Window),
+            change => { var saved = Store.Downtime(); Store.SetDowntime(saved.Enabled, change(saved.Window)); }));
+        if (d.IsActive(Store.Now()))
+            left.Children.Add(Caption($"Downtime is on now, until {d.Window.End.ToString("t", CultureInfo.CurrentCulture)}.").With(c => c.Margin = new Thickness(4, 12, 0, 0)));
+        var right = Stack(SectionLabel("Always allowed", 0),
+            Card(AppSwitches(d.Allowed, sites: false, Store.SetDowntimeApp, name => $"Allow {name} during downtime"), 8),
+            Caption("Windows itself, File Explorer and Hearth always work. Allowing Chrome or Edge allows the websites in it too.").With(c => c.Margin = new Thickness(4, 12, 0, 0)));
+        Body = new Columns(left, right) { Margin = new Thickness(0, 22, 0, 0) };
+        page.Children.Add(Body);
+        return page;
     }
 }
 
@@ -335,49 +533,17 @@ internal sealed class BedtimePage(MainWindow main) : Page(main)
         var page = Stack(Title("Bedtime"),
             Caption("At bedtime the screen turns gray, which makes it a little less tempting to keep going. It goes back to color in the morning, or as soon as you turn bedtime off."));
 
-        // Changes start from what's saved, so two quick ones both count.
-        void Save(Func<BedtimeSettings, BedtimeSettings> change) { Store.SetBedtime(change(Store.Bedtime())); Main.Refresh(Change.Body); }
-        void Flip(Func<BedtimeSettings, BedtimeSettings> change) { Store.SetBedtime(change(Store.Bedtime())); Main.RefreshSoon(); }
-        TimeOnly Step(TimeOnly t, int minutes) => t.AddMinutes(minutes);
-        string Show(TimeOnly t) => t.ToString("t", CultureInfo.CurrentCulture);
-
-        var left = Stack(SectionLabel("Schedule", 0));
+        void Update(Func<BedtimeSettings, BedtimeSettings> change) => Store.SetBedtime(change(Store.Bedtime()));
+        var left = Stack(SectionLabel("Schedule", 0), ScheduleCard("Use bedtime", b.Enabled, b.Window,
+            on => Update(n => n with { Enabled = on }), change => Update(n => n with { Window = change(n.Window) })));
         var right = Stack(SectionLabel("At bedtime", 0));
-        var days = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-        foreach (var d in OrderedDays())
-        {
-            bool on = b.Window.Days.Has(d);
-            days.Children.Add(Chip(CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedDayName(d), on, () =>
-                Save(n => n with { Window = n.Window with { Days = n.Window.Days ^ DaysExt.Of(d) } })));
-        }
-        left.Children.Add(Card(Stack(
-            Row(Stack(T("Use bedtime", 15, Theme.SemiBold), T(b.Enabled ? Describe(b) : "Off", 13, Theme.Regular, Theme.Secondary)),
-                Switch(b.Enabled, on => Flip(n => n with { Enabled = on }), "Use bedtime")),
-            Divider(),
-            Row(T("Starts", 14, Theme.Medium), Stepper(Show(b.Window.Start), () => Save(n => n with { Window = n.Window with { Start = Step(n.Window.Start, -15) } }),
-                () => Save(n => n with { Window = n.Window with { Start = Step(n.Window.Start, 15) } }), "start time")),
-            Row(T("Ends", 14, Theme.Medium), Stepper(Show(b.Window.End), () => Save(n => n with { Window = n.Window with { End = Step(n.Window.End, -15) } }),
-                () => Save(n => n with { Window = n.Window with { End = Step(n.Window.End, 15) } }), "end time")).With(r => r.Margin = new Thickness(0, 10, 0, 0)),
-            Divider(),
-            T("Days", 14, Theme.Medium),
-            days)));
-
         right.Children.Add(Card(Row(
             Stack(T("Grayscale", 15, Theme.SemiBold), T("The whole screen shows in shades of gray.", 13, Theme.Regular, Theme.Secondary)),
-            Switch(b.Grayscale, on => Flip(n => n with { Grayscale = on }), "Grayscale at bedtime"))));
+            Switch(b.Grayscale, on => { Update(n => n with { Grayscale = on }); Main.RefreshSoon(); }, "Grayscale at bedtime"))));
         Body = new Columns(left, right) { Margin = new Thickness(0, 22, 0, 0) };
         page.Children.Add(Body);
         return page;
     }
-
-    static IEnumerable<DayOfWeek> OrderedDays()
-    {
-        var first = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
-        for (int i = 0; i < 7; i++) yield return (DayOfWeek)(((int)first + i) % 7);
-    }
-
-    static string Describe(BedtimeSettings b) =>
-        $"{b.Window.Days.Describe()}, {b.Window.Start.ToString("t", CultureInfo.CurrentCulture)} to {b.Window.End.ToString("t", CultureInfo.CurrentCulture)}";
 }
 
 // ---------------------------------------------------------------- focus mode
@@ -413,29 +579,7 @@ internal sealed class FocusPage(MainWindow main) : Page(main)
             T(f.Apps.Count == 0 ? "No apps chosen yet." : $"{f.Apps.Count} distracting app{(f.Apps.Count == 1 ? "" : "s")}", 13, Theme.Regular, Theme.Secondary),
             actions.With(a => a.Margin = new Thickness(0, 14, 0, 0)))));
 
-        var today = Store.Today();
-        var used = Store.Week(today.AddDays(-6)).Apps.Select(a => a.App).ToList();
-        foreach (var key in f.Apps)
-            if (!used.Any(a => string.Equals(a.Key, key, StringComparison.OrdinalIgnoreCase)) && Store.FindApp(key) is { } extra) used.Add(extra);
-        var list = Stack();
-        if (used.Count == 0) list.Children.Add(T("Apps you've used in the last week show up here.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10)));
-        foreach (var app in used.Where(a => !Apps.AlwaysAllowed(a.Key)).Take(40))
-        {
-            bool on = f.Apps.Contains(app.Key);
-            var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Children.Add(Native.IconView(app.Key, app.Name, app.Category, 30));
-            var name = Stack(T(app.Name, 14, Theme.SemiBold), T(Categories.Label(app.Category), 12, Theme.Regular, Theme.Secondary));
-            Grid.SetColumn(name, 1);
-            row.Children.Add(name);
-            var sw = Switch(on, v => { Store.SetFocusApp(app.Key, v); Main.RefreshSoon(); }, $"Pause {app.Name} in Focus mode");
-            Grid.SetColumn(sw, 2);
-            row.Children.Add(sw);
-            list.Children.Add(row.With(r => r.Margin = new Thickness(10, 6, 10, 6)));
-        }
-        right.Children.Add(Card(list, 8));
+        right.Children.Add(Card(AppSwitches(f.Apps, sites: true, Store.SetFocusApp, name => $"Pause {name} in Focus mode"), 8));
         Body = new Columns(left, right) { Margin = new Thickness(0, 22, 0, 0) };
         page.Children.Add(Body);
         return page;
@@ -468,10 +612,13 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
                 Row(Stack(T("Start with Windows", 15, Theme.SemiBold), T("Counting only happens while the tracker is running, so leave this on.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap)),
                     Switch(startup, on => { Store.SetSetting("startup", on ? "1" : "0"); Native.SetStartWithWindows(on); Main.RefreshSoon(); }, "Start with Windows")))));
 
+        left.Children.Add(Card(Row(Stack(T("Weekly report", 15, Theme.SemiBold), T("A notification at the start of each week with how the last one went.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap)),
+            Switch(Store.Setting("report.on") != "0", on => { Store.SetSetting("report.on", on ? "1" : "0"); Main.RefreshSoon(); }, "Weekly report"))).With(c => c.Margin = new Thickness(0, 12, 0, 0)));
+
         left.Children.Add(SectionLabel("Websites"));
         left.Children.Add(Card(WebsitesCard()));
 
-        var cats = Stack(Caption("Categories color the charts. Click an app to change its category.").With(c => c.Margin = new Thickness(10, 4, 10, 8)));
+        var cats = Stack(Caption("Categories color the charts and can share a time limit. Click an app to change its category.").With(c => c.Margin = new Thickness(10, 4, 10, 8)));
         var apps = Store.Week(Store.Today().AddDays(-6)).Apps.Select(a => a.App).ToList();
         if (apps.Count == 0) cats.Children.Add(T("Apps you use show up here.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10)));
         foreach (var app in apps.Take(40))
@@ -518,7 +665,7 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
         var version = typeof(SettingsPage).Assembly.GetName().Version;
         Body = new Columns(left, right) { Margin = new Thickness(0, 14, 0, 0) };
         page.Children.Add(Body);
-        page.Children.Add(Caption("Ctrl+1 to Ctrl+5 jump between pages. F11 covers the whole screen.").With(c => c.Margin = new Thickness(4, 18, 0, 0)));
+        page.Children.Add(Caption("Ctrl+1 to Ctrl+6 jump between pages. F11 covers the whole screen.").With(c => c.Margin = new Thickness(4, 18, 0, 0)));
         page.Children.Add(Caption($"Hearth {version?.ToString(3)}. Free and open source.").With(c => c.Margin = new Thickness(4, 6, 0, 0)));
         return page;
     }

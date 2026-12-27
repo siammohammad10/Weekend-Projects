@@ -28,6 +28,12 @@ public static class Categories
         _ => "Other",
     };
 
+    // A limit on a whole category is kept under a key like an app's.
+    const string Prefix = "category:";
+    public static string Key(Category c) => Prefix + c;
+    public static bool IsKey(string? key) => key is not null && key.StartsWith(Prefix, StringComparison.Ordinal);
+    public static Category? FromKey(string? key) => IsKey(key) && Enum.TryParse<Category>(key![Prefix.Length..], out var c) ? c : null;
+
     // A starting guess from the program's file name. People can change any app's category in the dashboard.
     static readonly Dictionary<string, Category> ByExe = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -134,13 +140,19 @@ public static class Apps
         "widgets", "widgetboard", "applicationframehost",
     };
 
+    // Windows' own questions: passwords, permissions, installers and choosing a file. Never in the way of these.
+    static readonly HashSet<string> Prompts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "credentialuibroker", "pickerhost", "openwith", "smartscreen", "msiexec", "useraccountcontrolsettings", "sihost", "securityhealthsystray", "sechealthui",
+    };
+
     public static bool IsWindowsShell(string appKey) => Shell.Contains(FileStem(appKey));
 
     // Programs that are never paused by a timer or Focus mode, so you can always fix a mistake.
     public static bool AlwaysAllowed(string appKey)
     {
         var stem = FileStem(appKey);
-        return IsWindowsShell(appKey)
+        return IsWindowsShell(appKey) || Prompts.Contains(stem)
             || stem.Equals("explorer", StringComparison.OrdinalIgnoreCase)
             || stem.Equals("taskmgr", StringComparison.OrdinalIgnoreCase)
             || stem.Equals("systemsettings", StringComparison.OrdinalIgnoreCase)

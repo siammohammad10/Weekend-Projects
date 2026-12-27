@@ -71,6 +71,8 @@ internal static class Program
         if (!first)
         {
             // Look at our own processes only: a folder window can also be called Hearth.
+            // It shows the page we were asked for when it comes forward.
+            if (page is not null) store.SetSetting("open.page", page);
             foreach (var p in System.Diagnostics.Process.GetProcessesByName("Hearth"))
             {
                 if (p.Id == Environment.ProcessId || p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle != "Hearth") continue;
@@ -105,12 +107,15 @@ internal static class Program
     {
         Motion.Off = true;
         var main = new MainWindow(store, dbPath);
-        if (page == "paused")
+        if (page is "paused" or "paused-downtime")
         {
             var discord = new AppRow(0, "C:\\Program Files\\Discord\\Discord.exe", "Discord", Category.Social);
-            return Draw((FrameworkElement)CoverWindow.View(null, IntPtr.Zero, discord, PauseReason.Timer), path, width, height, Theme.Window);
+            return Draw((FrameworkElement)CoverWindow.View(null, IntPtr.Zero, discord,
+                page == "paused" ? PauseReason.Timer : PauseReason.Downtime, page == "paused" ? "You've reached your limit on Discord." : "Discord is paused until 7:00 AM."), path, width, height, Theme.Window);
         }
-        if (page is not null) main.ShowPage(page);
+        // An editor that's open on a timer with a different limit each day.
+        if (page == "editor") main.ShowTimers(store.Timers().First(t => t.ByDay is not null && !Categories.IsKey(t.AppKey)).AppKey);
+        else if (page is not null) main.ShowPage(page);
         if (date is not null) main.ShowDay(DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture));
         var content = (FrameworkElement)main.Content;
         main.Content = null;

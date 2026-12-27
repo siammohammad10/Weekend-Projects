@@ -18,7 +18,7 @@ It needs the Hearth app, which is free and open source: https://github.com/siamm
 
 How it works:
 - The extension tells the app on this PC which site is in the active tab, as a site name like youtube.com. Never full addresses, page titles or what's on the page.
-- When a site's timer runs out, or Focus mode pauses it, its tabs are covered with a page saying so. Once it's free again, the tab goes back to the site by itself.
+- When a site's timer or its category's limit runs out, or Focus mode pauses it, its tabs are covered with a page saying so, where you can also ignore the limit for a while. Once it's free again, the tab goes back to the site by itself.
 - Everything stays on your PC. The extension talks only to the app, through the browser's native messaging, and sends nothing over the internet.
 
 ## Category
@@ -49,5 +49,5 @@ https://siammohammad10.github.io/Weekend-Projects/hearth/privacy.html
 ## Images
 
 - Icon: `extension/icons/128.png` (Chrome), `store/logo-300.png` (Edge's 300 × 300 logo)
-- Screenshots (1280 × 800, real captures of the extension's paused page): `store/paused-timer.png`, `store/paused-focus.png`
+- Screenshots (1280 × 800, real captures of the extension's paused page): `store/paused-timer.png`, `store/paused-ignore.png`, `store/paused-focus.png`
 - Small promo tile (440 × 280): `store/promo-440x280.png`

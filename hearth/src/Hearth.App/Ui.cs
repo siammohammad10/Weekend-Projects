@@ -256,7 +256,7 @@ internal static class Ui
     }
 
     // − 10:30 PM +  style stepper.
-    public static StackPanel Stepper(string value, Action minus, Action plus, string what)
+    public static StackPanel Stepper(string value, Action minus, Action plus, string what, string less = "Earlier", string more = "Later")
     {
         Button Small(string glyph, Action a, string name)
         {
@@ -276,7 +276,7 @@ internal static class Ui
             return b;
         }
         var label = T(value, 15, Theme.SemiBold).With(t => { t.MinWidth = 92; t.TextAlignment = TextAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; });
-        return Stack(Orientation.Horizontal, Small("−", minus, $"Earlier {what}"), label, Small("+", plus, $"Later {what}"));
+        return Stack(Orientation.Horizontal, Small("−", minus, $"{less} {what}"), label, Small("+", plus, $"{more} {what}"));
     }
 
     // ---------- scrolling ----------
@@ -339,6 +339,8 @@ internal static class Ui
     public const string GlyphActivity = "M3,20 L3,13 M8,20 L8,8 M13,20 L13,11 M18,20 L18,4";
     public const string GlyphTimer = "M6,3 L18,3 M6,21 L18,21 M7,3 C7,9 12,10 12,12 C12,14 7,15 7,21 M17,3 C17,9 12,10 12,12 C12,14 17,15 17,21";
     public const string GlyphMoon = "M20,14.5 A8.5,8.5 0 1 1 9.5,4 A7,7 0 0 0 20,14.5 Z";
+    public const string GlyphClock = "M12,3 A9,9 0 1 1 11.99,3 Z M12,7.5 L12,12 L15.2,14";
+    public const string GlyphCategory = "M4,4 L10,4 L10,10 L4,10 Z M14,4 L20,4 L20,10 L14,10 Z M4,14 L10,14 L10,20 L4,20 Z M14,14 L20,14 L20,20 L14,20 Z";
     public const string GlyphFocus = "M12,3 A9,9 0 1 1 11.99,3 Z M12,8 A4,4 0 1 1 11.99,8 Z";
     public const string GlyphSettings = "M4,7 L20,7 M4,17 L20,17 M9,4 L9,10 M15,14 L15,20";
 }

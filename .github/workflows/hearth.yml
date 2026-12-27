@@ -99,7 +99,9 @@ jobs:
             @('activity', 'light'), @('activity', 'dark'), @('week', 'light'), @('timers', 'light'),
             @('bedtime', 'light'), @('focus', 'dark'), @('settings', 'light'), @('paused', 'light'), @('activity', 'light', '1120x2100'),
             @('activity', 'dark', '1920x1000'), @('week', 'light', '1920x1000'), @('timers', 'dark', '1920x1000'),
-            @('bedtime', 'dark', '1920x1000'), @('focus', 'light', '1920x1000'), @('settings', 'dark', '1920x1000')
+            @('bedtime', 'dark', '1920x1000'), @('focus', 'light', '1920x1000'), @('settings', 'dark', '1920x1000'),
+            @('report', 'dark', '1920x1000'), @('report', 'light'), @('downtime', 'dark', '1920x1000'), @('downtime', 'light'),
+            @('editor', 'dark', '1920x1000'), @('editor', 'light'), @('paused-downtime', 'dark')
           )
           foreach ($pg in $pages) {
             $size = if ($pg.Count -gt 2) { $pg[2] } else { '1120x900' }

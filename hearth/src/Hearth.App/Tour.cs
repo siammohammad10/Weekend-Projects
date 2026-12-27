@@ -39,7 +39,7 @@ internal static class Tour
         Check(main, "opening");
         Save(main, folder, "0-open");
 
-        foreach (var page in new[] { "App timers", "Settings", "Activity", "week" })
+        foreach (var page in new[] { "App timers", "Downtime", "Settings", "Activity", "week", "report" })
         {
             // Frame times, without taking pictures.
             var (frames, longest) = await Watch(() => main.ShowPage(page));

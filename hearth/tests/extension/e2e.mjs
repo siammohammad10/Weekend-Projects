@@ -115,6 +115,18 @@ try {
   await until('the page returns to the site', () => page.url() === site, 20000);
   check(true, 'with the timer gone, the tab goes back to the site');
 
+  // A limit on its whole category covers it too, and can be ignored from the page.
+  sql(`INSERT INTO category_timers (category, minutes) VALUES (7, 1)`);
+  await until('the category limit covers the tab', () => page.url().startsWith(`chrome-extension://${ID}/paused.html`));
+  await page.waitForLoadState();
+  check((await page.textContent('#body')).includes('1 m for Web browsing'), `it names the category: "${await page.textContent('#body')}"`);
+  await page.click('#ignore');
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'paused-ignore.png') });
+  await page.click('#choices button[data-minutes="15"]');
+  await until('ignoring the limit lets the site through', () => page.url() === site, 20000);
+  check(/\d{10}/.test(sql('SELECT ignore_until FROM category_timers')), 'ignoring the limit was saved');
+  sql(`DELETE FROM category_timers`);
+
   // Focus mode pauses it, and a break lets it through.
   sql(`INSERT INTO focus_apps (app) SELECT id FROM apps WHERE key = 'site:videos.test'`);
   sql(`INSERT INTO settings (key, value) VALUES ('focus.on', '1') ON CONFLICT (key) DO UPDATE SET value = '1'`);

@@ -39,11 +39,35 @@ public sealed record TimeWindow(TimeOnly Start, TimeOnly End, Days Days)
         if (t < End) return Days.Has(local.AddDays(-1).DayOfWeek);
         return false;
     }
+
+    // The next time the window ends.
+    public DateTime NextEnd(DateTime local)
+    {
+        var end = local.Date + End.ToTimeSpan();
+        return end > local ? end : end.AddDays(1);
+    }
 }
 
 // "Ignore limit" on the paused screen sets IgnoreUntil: a minute, 15 minutes, or until midnight.
-public sealed record AppTimer(string AppKey, int MinutesPerDay, DateTimeOffset? IgnoreUntil = null)
+// MinutesPerDay is the limit for the day it was read for; ByDay holds all seven, Sunday first, when they differ.
+// AppKey can also be a category, such as "category:Games".
+public sealed record AppTimer(string AppKey, int MinutesPerDay, DateTimeOffset? IgnoreUntil = null, int[]? ByDay = null)
 {
+    public const int NoLimit = 24 * 60;
+    public bool IsLimited => MinutesPerDay is > 0 and < NoLimit;
+
+    public static string Show(int minutes) => minutes >= NoLimit ? "No limit" : Format.Minutes(minutes);
+
+    // "1 h a day", "1 h on weekdays, 3 h on weekends", or "A different limit each day"
+    public string Describe()
+    {
+        if (ByDay is not { Length: 7 } d) return $"{Show(MinutesPerDay)} a day";
+        if (d.Distinct().Count() == 1) return $"{Show(d[0])} a day";
+        if (d[0] == d[6] && d[1..6].Distinct().Count() == 1)
+            return $"{Show(d[1])} on weekdays, {(d[0] >= NoLimit ? "no limit" : Show(d[0]))} on weekends";
+        return "A different limit each day";
+    }
+
     public bool IsIgnored(DateTimeOffset now) => IgnoreUntil is { } until && now < until;
 }
 
@@ -64,7 +88,7 @@ public sealed record FocusSettings(bool On, DateTimeOffset? Until, DateTimeOffse
         On && (Until is null || now < Until) && !(BreakUntil is { } b && now < b);
 }
 
-public enum PauseReason { None, Timer, Focus }
+public enum PauseReason { None, Timer, Focus, Category, Downtime }
 
 public static class Pausing
 {
@@ -72,7 +96,7 @@ public static class Pausing
     {
         if (appKey is null || Apps.AlwaysAllowed(appKey)) return PauseReason.None;
         if (focus.IsActive(now) && focus.Apps.Contains(appKey)) return PauseReason.Focus;
-        if (timer is { MinutesPerDay: > 0 } && usedTodaySeconds >= timer.MinutesPerDay * 60L && !timer.IsIgnored(now)) return PauseReason.Timer;
+        if (timer is { IsLimited: true } && usedTodaySeconds >= timer.MinutesPerDay * 60L && !timer.IsIgnored(now)) return PauseReason.Timer;
         return PauseReason.None;
     }
 

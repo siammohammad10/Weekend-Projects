@@ -54,6 +54,24 @@ function Click($cover, $name) {
   $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+function Says($cover, $text) {
+  $root = [Windows.Automation.AutomationElement]::FromHandle($cover)
+  $c = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $text)
+  if (-not $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $c)) { Shot 'failed'; throw "The cover doesn't say: $text" }
+}
+function Open-Notepad {
+  $p = Start-Process notepad.exe -PassThru
+  Wait 'Notepad to open' 15 { $p.Refresh(); $p.MainWindowHandle -ne 0 } | Out-Null
+  [W]::MoveWindow($p.MainWindowHandle, 60, 40, 760, 560, $true) | Out-Null
+  $p.MainWindowHandle
+}
+function Start-Tracker($kind, $app) {
+  $db = Join-Path ([IO.Path]::GetTempPath()) "cover-$([guid]::NewGuid().ToString('N')).db"
+  dotnet $TestDll --rule $db $kind $app
+  if ($LASTEXITCODE -ne 0) { throw 'No test data' }
+  $script:tracker = Start-Process (Join-Path $Programs 'Hearth.Tracker.exe') -ArgumentList '--db', $db, '--exit-after', '90' -PassThru
+}
+
 $note = Start-Process notepad.exe -PassThru
 Wait 'Notepad to open' 15 { $note.Refresh(); $note.MainWindowHandle -ne 0 } | Out-Null
 $n = $note.MainWindowHandle
@@ -124,6 +142,53 @@ try {
   Click $cover 'Close Notepad'
   Wait 'Notepad to close' 5 { $note.HasExited -and [W]::Find($title) -eq 0 } | Out-Null
   'Close closed Notepad'
+
+  # A category's limit: 55 of its 60 seconds went to another app, so Notepad only gets the last few.
+  Stop-Process $tracker -Force; $tracker.WaitForExit()
+  $n = Open-Notepad
+  Start-Tracker 'category' $path
+  [W]::Front($n)
+  Wait 'the category limit' 25 { [W]::Find($title) -ne 0 } | Out-Null
+  $cover = [W]::Find($title)
+  Says $cover "You've reached your limit on Productivity."
+  Click $cover 'Ignore limit'
+  Start-Sleep -Milliseconds 300
+  Click $cover 'Ignore limit for today'
+  Wait 'the cover to go' 3 { [W]::Find($title) -eq 0 } | Out-Null
+  Start-Sleep -Seconds 3
+  if ([W]::Find($title) -ne 0) { Shot 'failed'; throw 'The ignored category limit came back' }
+  'A category limit counts other apps in the category, and can be ignored'
+
+  # Downtime: Character Map is allowed, Notepad isn't.
+  # First cover Notepad again, then stop the tracker: the cover goes and leaves Notepad as it was.
+  Stop-Process $tracker -Force; $tracker.WaitForExit()
+  Start-Tracker 'category' $path
+  [W]::Front($n)
+  Wait 'the category limit again' 25 { [W]::Find($title) -ne 0 } | Out-Null
+  Stop-Process $tracker -Force; $tracker.WaitForExit()
+  Wait 'the cover to go with the tracker' 5 { [W]::Find($title) -eq 0 } | Out-Null
+  Start-Sleep -Milliseconds 500
+  if ([W]::IsIconic($n)) { Shot 'failed'; throw 'Stopping the tracker minimized Notepad' }
+  'Stopping the tracker takes the cover away and leaves the app open'
+  $map = (Get-Process charmap)[0]
+  Start-Tracker 'downtime' $map.MainModule.FileName
+  [W]::Front($n)
+  Wait 'downtime' 25 { [W]::Find($title) -ne 0 } | Out-Null
+  $cover = [W]::Find($title)
+  Says $cover 'Downtime'
+  Start-Sleep -Milliseconds 500
+  Shot '5-downtime'
+  [W]::Front($map.MainWindowHandle)
+  Start-Sleep -Seconds 3
+  if ([W]::Find("$($map.MainModule.FileVersionInfo.FileDescription.Trim()) is paused") -ne 0) { Shot 'failed'; throw 'An allowed app was covered' }
+  [W]::Front($n)
+  Click $cover 'Ignore downtime'
+  Start-Sleep -Milliseconds 300
+  Click $cover 'Remind me in 15 minutes'
+  Wait 'the cover to go' 3 { [W]::Find($title) -eq 0 } | Out-Null
+  Start-Sleep -Seconds 3
+  if ([W]::Find($title) -ne 0) { Shot 'failed'; throw 'Ignored downtime came back' }
+  'Downtime covers Notepad, leaves the allowed app alone, and can be ignored'
   'The paused screen works'
 }
 finally {

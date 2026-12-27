@@ -3,6 +3,7 @@ const q = new URLSearchParams(location.search);
 const site = q.get('site') || 'This site';
 const reason = q.get('reason');
 const minutes = Number(q.get('minutes') || 0);
+const limit = q.get('limit') || site;   // the site, or its category's name
 const from = q.get('from') || '';
 
 function duration(m) {
@@ -16,7 +17,7 @@ document.getElementById('mark').textContent = site.charAt(0).toUpperCase();
 document.getElementById('title').textContent = `${site} is paused`;
 document.getElementById('body').textContent = reason === 'focus'
   ? `${site} is paused while Focus mode is on.`
-  : `You've used your ${duration(minutes)} for ${site} today. It starts again at midnight.`;
+  : `You've used your ${duration(minutes)} for ${limit} today. It starts again at midnight.`;
 document.getElementById('note').textContent = reason === 'focus'
   ? 'Turn Focus mode off in Hearth to use it again.'
   : 'You can change the timer in Hearth.';
@@ -30,6 +31,20 @@ const breakButton = document.getElementById('break');
 if (reason === 'focus') {
   breakButton.hidden = false;
   breakButton.addEventListener('click', () => chrome.runtime.sendMessage({ type: 'break', minutes: 5 }));
+}
+
+const ignoreButton = document.getElementById('ignore');
+if (reason !== 'focus') {
+  ignoreButton.hidden = false;
+  ignoreButton.addEventListener('click', () => {
+    const choices = document.getElementById('choices');
+    choices.hidden = !choices.hidden;
+  });
+  for (const b of document.querySelectorAll('#choices button'))
+    b.addEventListener('click', () => {
+      chrome.runtime.sendMessage({ type: 'ignore', site, minutes: Number(b.dataset.minutes) });
+      setTimeout(backIfFree, 400);
+    });
 }
 
 function backIfFree() {

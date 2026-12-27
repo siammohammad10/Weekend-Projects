@@ -15,8 +15,10 @@ Everything stays on the PC. Nothing is sent anywhere. (Before version 0.7 it was
 | **Screen time** | Today's total, an hour-by-hour chart colored by category, and how it compares with your daily average. A week view with a bar per day and the average line. |
 | **Most used** | Every app with its icon, category and time, biggest first. |
 | **Unlocks** | How many times you came back to the PC: unlocking it, waking it, or the screen turning back on. |
-| **App timers** | A daily limit for any app. Five minutes before it runs out you get a notification; then the app's window is covered until midnight, with **Ignore limit** if you need more time, like Screen Time on a Mac. |
+| **Weekly report** | Last week next to the week before: your daily average, longest day, most used apps and what changed the most. A notification tells you when a new one is ready. |
+| **App timers** | A daily limit for any app or website, or for a whole category such as Games. It can be the same every day or different by day. Five minutes before it runs out you get a notification; then the app's window is covered until midnight, with **Ignore limit** if you need more time, like Screen Time on a Mac. |
 | **Websites** | With the Chrome and Edge extension, sites count separately from the browser, and they can have timers too. |
+| **Downtime** | On a schedule, only the apps you allow work and everything else is paused. |
 | **Bedtime** | On a schedule, the whole screen turns gray. |
 | **Focus mode** | Pick your distracting apps; while Focus mode is on, they're paused. Take a 5, 15 or 30 minute break whenever you need one. |
 | **Widget** | A Windows 11 widget (Win + W) in small, medium and large, with today's time, top apps and timers running low. Package version only. |
@@ -74,16 +76,17 @@ Settings then says "Counting websites in Chrome". When a site's timer runs out, 
 
 ## Using it
 
-- **Activity:** switch between **Day** and **Week** at the top, and use the arrows to look at earlier days. Hover over a bar to see that hour's breakdown. Click an app in Most used to give it a timer.
-- **App timers:** pick an app or website you've used this week under **Add a timer**, choose a limit, and save. When the time is up, a "Time limit" cover sits on that app's window and moves with it, and everything else on the screen keeps working. **OK** minimizes the app, and **Close** asks it to close (so it can save your work). **Ignore limit** gives you one more minute, 15 minutes, or the rest of the day. Opening the app again brings the cover back until midnight. A timer on Chrome or Edge includes the websites open in it. Sound isn't muted, so close or pause a video yourself.
+- **Activity:** switch between **Day**, **Week** and **Report** at the top, and use the arrows to look further back. Hover over a bar to see that hour's breakdown. Click an app in Most used to give it a timer.
+- **App timers:** pick an app or website you've used this week under **Add a timer**, choose a limit, and save. When the time is up, a "Time limit" cover sits on that app's window and moves with it, and everything else on the screen keeps working. **OK** minimizes the app, and **Close** asks it to close (so it can save your work). **Ignore limit** gives you one more minute, 15 minutes, or the rest of the day. Opening the app again brings the cover back until midnight. A timer on Chrome or Edge includes the websites open in it. Under **Categories**, one limit covers everything in a category together; ignoring it lets the whole category through. **By day** sets a different limit for each day; going past 23 hours means no limit that day. If an app has its own limit and its category has one too, whichever runs out first pauses it. Sound isn't muted, so close or pause a video yourself.
+- **Downtime:** turn it on, set the hours and days, and switch on the apps that should keep working. A notification comes 5 minutes before it starts. **Ignore downtime** on the cover lets one app through for a minute, 15 minutes, or until it ends. Websites follow their browser: allow Chrome and its sites work too.
 - **Bedtime:** turn it on and set the start, end and days. The screen goes gray from the start time and comes back in the morning, or as soon as you turn bedtime off or quit the tracker.
 - **Focus mode:** switch on the apps that distract you, then **Turn on now**.
 - **Widget:** in the package version, add it from the Widgets board (Win + W). Small shows today's total; medium adds your top three apps; large adds unlocks and any timer with less than 15 minutes left. Clicking it opens the dashboard.
 - **Notifications:** in the package version, Activity shows how many notifications each app sent that day, once you click **Allow**. The app counts them; it never reads or stores what they say.
-- **Window:** it opens filling the screen the first time, then however you left it. **F11** covers the taskbar too, and F11 or Esc goes back. Ctrl+1 to Ctrl+5 jump between pages. If you turn off animation effects in Windows, the pages change without moving.
-- **Settings:** see whether websites are being counted, change an app's category if the guess is wrong, open the data folder, or delete your history.
+- **Window:** it opens filling the screen the first time, then however you left it. **F11** covers the taskbar too, and F11 or Esc goes back. Ctrl+1 to Ctrl+6 jump between pages. If you turn off animation effects in Windows, the pages change without moving.
+- **Settings:** turn the weekly report's notification off, see whether websites are being counted, change an app's category if the guess is wrong, open the data folder, or delete your history.
 
-Windows itself, File Explorer, Task Manager, Settings and this app are never paused, so you can always change a timer.
+Windows itself and its password and permission prompts, File Explorer, Task Manager, Settings and this app are never paused, so you can always change a timer.
 
 ## How it works
 
@@ -167,15 +170,15 @@ The [GitHub workflow](../.github/workflows/hearth.yml) does all of this on every
 
 Checked on GitHub's Windows machine, on every change:
 
-- 36 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
+- 42 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, category limits, limits by day, downtime, the weekly report, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
 - The tracker builds with Native AOT (1.7 MB), runs, creates its database, registers the browser host, answers a message the way Chrome sends it, and quits when asked.
 - The dashboard draws every page, in light and dark, in a small window and a 1920-wide one. The real window is also clicked through, including faster than the pages can move, with real mouse clicks too, to check that every transition finishes.
-- A timer on a real Notepad window: the cover comes up when the time is up, sits exactly on the window, follows it when it moves, takes the keyboard, and lets another app sit on top. OK, Close, Ignore limit and One more minute do what they say, and opening Notepad again covers it at once.
+- A timer on a real Notepad window: the cover comes up when the time is up, sits exactly on the window, follows it when it moves, takes the keyboard, and lets another app sit on top. OK, Close, Ignore limit and One more minute do what they say, and opening Notepad again covers it at once. A category limit counts time from another app in it, downtime covers Notepad but not an app that's allowed, and stopping the tracker takes the cover away and leaves Notepad open.
 - Setup.exe installs without an administrator prompt, starts the tracker and sets it to start with Windows; the uninstaller removes the app and the startup entry.
 - The package installs with the Windows App SDK runtime, Windows starts its widget provider through COM, and the packaged tracker answers through its alias the way Chrome would start it. Then it's removed.
-- In Chromium on Linux, with the real extension and the same host code: the active site reaches the database, a used-up timer covers the tab (and new tabs on that site), removing the timer brings the site back, Focus mode covers it, and a break lets it through.
+- In Chromium on Linux, with the real extension and the same host code: the active site reaches the database, a used-up timer covers the tab (and new tabs on that site), removing the timer brings the site back, a category limit covers it and can be ignored from the page, Focus mode covers it, and a break lets it through.
 
-Not checked yet, because it needs a real desktop with a person using it: that the counts match a full day of real use, the tray icon and menu, the cover over Store apps, games and more than one display, bedtime grayscale, starting with Windows after a restart, the extension in real Chrome and Edge on Windows, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
+Not checked yet, because it needs a real desktop with a person using it: that the counts match a full day of real use, the tray icon and menu, the cover over Store apps, games and more than one display, bedtime grayscale, starting with Windows after a restart, the 5-minute and weekly report notifications, the extension in real Chrome and Edge on Windows, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
 
 ## What's next
 
