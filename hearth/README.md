@@ -10,7 +10,7 @@ Screen time for a Windows PC, like Digital Wellbeing on Android or Screen Time o
 
 Everything stays on the PC. Nothing is sent anywhere. (Before version 0.7 it was called Windows Screen Time; updating keeps your history.)
 
-> **Status:** a pre-release. It has been installed on a Windows PC, where it opens and counts apps, but most of it hasn't been tried there yet. GitHub's Windows machine builds it, runs the tests, installs and uninstalls it, runs the tracker and draws every page, and the website extension is tested end to end in Chromium (see [What's been checked](#whats-been-checked)). Whether the counts match a full day of use, pausing apps and bedtime grayscale still need trying on a real computer.
+> **Status:** an early version. It has been installed on a Windows PC, where it opens and counts apps, but most of it hasn't been tried there yet. GitHub's Windows machine builds it, runs the tests, installs and uninstalls it, runs the tracker and draws every page, and the website extension is tested end to end in Chromium (see [What's been checked](#whats-been-checked)). Whether the counts match a full day of use, pausing apps and bedtime grayscale still need trying on a real computer.
 
 ## What it does
 
@@ -168,7 +168,7 @@ The package is built by `packaging/build-msix.ps1` from the published programs, 
 
 Publishing the extension: upload `Hearth-extension-<version>.zip` from a release to the [Chrome Web Store](https://chrome.google.com/webstore/devconsole) and [Edge Add-ons](https://partner.microsoft.com/dashboard/microsoftedge), with the text and images in `store/`. When each listing is live, put its ID in `extension/store.json` and bump `VERSION`; from that release on, installing the app offers the extension to the browser.
 
-Releases: bump `VERSION` and update `RELEASE_NOTES.md` on main, and the workflow publishes a pre-release with the installer, the portable zip and the package.
+Releases: bump `VERSION` and update `RELEASE_NOTES.md` on main, and the workflow publishes a release with the installer, the portable zip and the package.
 
 The [GitHub workflow](../.github/workflows/hearth.yml) does all of this on every change. It also runs the tracker for 25 seconds, talks to it the way Chrome does, measures both programs' memory, draws each page from made-up test data, builds the installer and the package, installs and uninstalls both (once with made-up store IDs, to check the browser entries are added and removed), builds the extension's store upload, and runs the extension test.
 

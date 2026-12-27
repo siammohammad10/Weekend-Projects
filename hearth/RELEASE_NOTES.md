@@ -1,4 +1,4 @@
-A pre-release. It has been installed on one Windows PC so far. GitHub's Windows machine builds it and now tests it much harder: it checks the times, pauses real apps, crosses midnight, updates from older versions with everything running, and makes over 1,700 random clicks. Store apps, games, two displays, and sleep and lock still need trying on a real PC.
+An early version. It has been installed on one Windows PC so far. GitHub's Windows machine builds it and now tests it much harder: it checks the times, pauses real apps, crosses midnight, updates from older versions with everything running, and makes over 1,700 random clicks. Store apps, games, two displays, and sleep and lock still need trying on a real PC.
 
 New in 0.11.0:
 - **Add another app or game.** App timers, Downtime and Focus mode now have a list of what's installed on your PC, with a search box, so you can choose a game before you've played it. It finds the Start menu's apps and games from Steam, Epic, Riot, GOG, Ubisoft, EA and Xbox, plus Roblox and Minecraft. For anything else, choose its program file.

@@ -380,6 +380,6 @@ jobs:
           fi
           gh release create "$tag" dist/* \
             --target "$GITHUB_SHA" \
-            --prerelease \
+            --latest \
             --title "Hearth $v" \
             --notes-file hearth/RELEASE_NOTES.md
