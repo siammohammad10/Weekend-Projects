@@ -32,7 +32,7 @@ internal static class Charts
     static string AxisLabel(long seconds) => seconds >= 3600 ? $"{seconds / 3600} h" : $"{seconds / 60} m";
 
     // A bar chart with a light grid and labels on the right, as in Screen Time.
-    static Grid Frame(int columns, long max, double height, out Grid bars, string[] xLabels, Func<int, bool> showLabel)
+    static Grid Frame(int columns, long max, double height, out Grid bars, string[] xLabels, Func<int, bool> showLabel, double hideNear = double.NaN)
     {
         var outer = new Grid();
         outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -51,6 +51,8 @@ internal static class Charts
                 Margin = new Thickness(0, frac * (height - 1), 0, 0),
             };
             outer.Children.Add(line);
+            // Leave room for the average's own label.
+            if (Math.Abs(frac * height - hideNear) < 14) continue;
             var t = Ui.T(label, 11, Theme.Regular, Theme.Secondary).With(x =>
             {
                 x.VerticalAlignment = VerticalAlignment.Top;
@@ -136,7 +138,8 @@ internal static class Charts
     {
         long max = NiceMax(Math.Max(Math.Max(week.DayTotals.Max(), average), 1), hourly: false);
         var labels = Enumerable.Range(0, 7).Select(i => week.Start.AddDays(i).DayOfWeek.ToString()[..1]).ToArray();
-        var frame = Frame(7, max, height, out var bars, labels, _ => true);
+        double y = height - height * Math.Min(1, average / (double)max);
+        var frame = Frame(7, max, height, out var bars, labels, _ => true, average > 0 ? y : double.NaN);
         for (int d = 0; d < 7; d++)
         {
             var date = week.Start.AddDays(d);
@@ -148,7 +151,6 @@ internal static class Charts
         }
         if (average > 0)
         {
-            double y = height - height * Math.Min(1, average / (double)max);
             var avg = new Grid { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, y - 1, 0, 0), IsHitTestVisible = false };
             avg.Children.Add(new Line { X1 = 0, X2 = 1, Stretch = Stretch.Fill, Stroke = Theme.CategoryBrush(Category.Education), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 } });
             frame.Children.Add(avg);

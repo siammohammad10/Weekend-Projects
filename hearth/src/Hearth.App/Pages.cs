@@ -482,7 +482,7 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
             row.Children.Add(n);
             var c = Stack(Orientation.Horizontal,
                 new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = Theme.CategoryBrush(app.Category), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) },
-                T(Categories.Label(app.Category), 13, Theme.Regular, Theme.Secondary));
+                T(Categories.Label(app.Category), 13, Theme.Regular, Theme.Secondary)).With(s => s.VerticalAlignment = VerticalAlignment.Center);
             Grid.SetColumn(c, 2);
             row.Children.Add(c);
             cats.Children.Add(RowButton(row, () => { _categoryFor = _categoryFor == app.Key ? null : app.Key; Main.Refresh(Change.Body); }, _categoryFor == app.Key));

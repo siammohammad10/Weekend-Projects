@@ -109,7 +109,7 @@ Measured on GitHub's Windows machine (the windows-2025 image), not yet on a desk
 | | Private memory | Working set |
 | --- | --- | --- |
 | Tracker, after 15 seconds | 4.7 MB | 16.4 MB |
-| Dashboard, with its window open | 40.0 MB | 106.3 MB |
+| Dashboard, with its window open | 46.3 MB | 119.8 MB |
 
 When you close the dashboard, it exits completely, and only the tracker is left. Task Manager's "Memory" column shows private memory.
 
