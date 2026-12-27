@@ -10,6 +10,7 @@ internal static class Motion
 {
     public static bool Off;      // drawing pages to images
     public static bool Force;    // the CI tour, on a machine where Windows' animations are off
+    public static double Slow = 1;   // filming: how much longer every movement takes
     public static bool On => !Off && (Force || SystemParameters.ClientAreaAnimation);
 
     // True while a page is built because it's being opened, so its bars grow into place.
@@ -26,6 +27,7 @@ internal static class Motion
 
     static DoubleAnimationUsingKeyFrames Curve(double? from, double to, int ms, int delay)
     {
+        (ms, delay) = ((int)(ms * Slow), (int)(delay * Slow));
         var a = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(ms + delay) };
         if (from is { } f)
         {

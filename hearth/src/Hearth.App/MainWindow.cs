@@ -29,7 +29,7 @@ internal sealed class MainWindow : Window
     readonly List<(Border Highlight, ShapePath Icon, TextBlock Label)> _nav = [];
     Page? _shown;
     // After a switch is flipped, the page is built again once the switch has finished moving.
-    readonly DispatcherTimer _soon = new() { Interval = TimeSpan.FromMilliseconds(320) };
+    readonly DispatcherTimer _soon = new() { Interval = TimeSpan.FromMilliseconds(320 * Motion.Slow) };
     readonly DispatcherTimer _tidy = new(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(3) };
     ScrollViewer? _scroll;
     FrameworkElement? _body;
@@ -288,7 +288,7 @@ internal sealed class MainWindow : Window
             double top = Math.Clamp(oldBody.TranslatePoint(new Point(0, 0), old).Y, 0, old.ActualHeight);
             old.Clip = new RectangleGeometry(new Rect(0, top, old.ActualWidth, old.ActualHeight - top));
         }
-        old.CacheMode = new BitmapCache(VisualTreeHelper.GetDpi(this).DpiScaleX);
+        old.CacheMode = new BitmapCache(Motion.Slow > 1 ? 2 : VisualTreeHelper.GetDpi(this).DpiScaleX);
 
         var at = new TranslateTransform();
         FrameworkElement moving = change == Change.Page ? column : _body;

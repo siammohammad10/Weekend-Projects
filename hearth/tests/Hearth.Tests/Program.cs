@@ -1,5 +1,6 @@
 using Hearth.Core;
 
+if (args.Length == 3 && args[0] == "--film") return FilmFixture.Write(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--fixture") return Fixture.Write(args[1]);
 if (args.Length == 5 && args[0] == "--timer") return Fixture.Timer(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]));
 if (args.Length == 2 && args[0] == "--dump") return Fixture.Dump(args[1]);

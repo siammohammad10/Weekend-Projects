@@ -56,13 +56,21 @@ internal static class Program
             }
         }
 
+        if (args is ["--film-desk", var video, var snake]) return Film.Desk(video, snake);
+        string? film = Environment.GetEnvironmentVariable("HEARTH_FILM");
+        if (film is not null) (Motion.Slow, Motion.Force) = (16, true);
         Theme.Load(theme is null ? null : theme == "dark");
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-        if (render is null && tour is null && monkey is null) KeepRunning(app);
+        if (film is null && render is null && tour is null && monkey is null) KeepRunning(app);
         Theme.Apply(app);
         Ui.ApplyScrollbarStyle(app);
         using var store = Store.Open(dbPath);
 
+        if (film is not null)
+        {
+            Theme.Apply(app);
+            return Film.Run(app, new MainWindow(store, dbPath), film, page ?? "");
+        }
         if (render is not null)
         {
             try { return Render(app, store, dbPath, render, page, date, width, height); }

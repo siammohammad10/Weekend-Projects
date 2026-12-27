@@ -1,0 +1,81 @@
+name: Hearth film
+on:
+  push:
+    branches: [hearth-film]
+permissions:
+  contents: read
+jobs:
+  film:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: pwsh, working-directory: hearth } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Tools
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg --no-progress -y | Select-Object -Last 3 }
+          ffmpeg -version | Select-Object -First 1
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Set-DisplayResolution: $_" }
+          Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      - name: Build
+        run: |
+          dotnet publish src/Hearth.Tracker -c Release -r win-x64 -o out
+          dotnet publish src/Hearth.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
+          if ($LASTEXITCODE) { throw 'build' }
+          dotnet publish film/Snake -c Release -r win-x64 --self-contained false -o C:\Games\Snake
+          if ($LASTEXITCODE) { throw 'snake' }
+          dotnet build tests/Hearth.Tests -c Release
+          if ($LASTEXITCODE) { throw 'tests' }
+      - name: Film
+        run: |
+          # The PC's clock reads as Saturday evening, 9:40 PM, so the sample week is complete.
+          $now = [DateTime]::UtcNow
+          $want = $now.Date.AddDays(-1).AddHours(21).AddMinutes(40)
+          while ($want.DayOfWeek -ne 'Saturday') { $want = $want.AddDays(1) }
+          $off = [math]::Round(($want - $now).TotalMinutes)
+          if ([math]::Abs($off) -gt 840) { "Saturday evening is out of reach ($off)"; $off = [math]::Round(($now.Date.AddHours(21).AddMinutes(40) - $now).TotalMinutes); if ($off -gt 840) { $off -= 1440 } }
+          $env:HEARTH_TEST_UTC_OFFSET = "$off"
+          "Offset $off"
+          $dll = 'tests/Hearth.Tests/bin/Release/net10.0/Hearth.Tests.dll'
+          $snake = 'C:\Games\Snake\Snake.exe'
+          New-Item -ItemType Directory -Force film-out | Out-Null
+          Add-Type 'using System;using System.Runtime.InteropServices;public class D{[DllImport("user32.dll")]public static extern bool SetSysColors(int n,int[] e,int[] c);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern bool SystemParametersInfoW(uint a,uint b,string c,uint d);[DllImport("user32.dll")]public static extern IntPtr GetConsoleWindow2();}' -ErrorAction SilentlyContinue
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' HideIcons 1
+          [D]::SystemParametersInfoW(20, 0, '', 3) | Out-Null
+          [D]::SetSysColors(1, @(1), @(0xE9DFD6)) | Out-Null
+          Stop-Process -Name explorer -Force; Start-Sleep 4
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+          foreach ($c in @('activity','light'), @('timers','light'), @('downtime','dark'), @('focus','dark'), @('report','light')) {
+            $db = Join-Path $env:RUNNER_TEMP "film-$($c[0]).db"
+            dotnet $dll --film $db $snake
+            $env:HEARTH_FILM = Join-Path (Resolve-Path film-out) "$($c[0]).mp4"
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process out/Hearth.exe -ArgumentList '--db', $db, '--page', $c[0], '--theme', $c[1] -PassThru
+            if (-not $p.WaitForExit(420000)) { $p.Kill(); "$($c[0]) took too long" }
+            "$($c[0]): exit $($p.ExitCode) after $([int]$sw.Elapsed.TotalSeconds) s"
+          }
+          $env:HEARTH_FILM = $null
+          $env:HEARTH_FILM_SCALE = '1.75'
+          $db = Join-Path $env:RUNNER_TEMP 'film-desk.db'
+          dotnet $dll --timer $db $snake 45 2685
+          $t = Start-Process out/Hearth.Tracker.exe -ArgumentList '--db', $db, '--exit-after', '120' -PassThru
+          $p = Start-Process out/Hearth.exe -ArgumentList '--film-desk', (Join-Path (Resolve-Path film-out) 'desk.mp4'), $snake -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); 'desk took too long' }
+          "desk: exit $($p.ExitCode)"
+          Get-ChildItem film-out | Format-Table Name, Length
+          Get-Content film-out/*.error.txt -ErrorAction SilentlyContinue
+      - name: Print
+        if: always()
+        run: |
+          foreach ($f in Get-ChildItem film-out -File) {
+            "BEGIN-RENDER $($f.Name)"
+            $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+            $sb = [Text.StringBuilder]::new()
+            for ($i = 0; $i -lt $b.Length; $i += 8000) { [void]$sb.AppendLine($b.Substring($i, [Math]::Min(8000, $b.Length - $i))) }
+            $sb.ToString().TrimEnd()
+            "END-RENDER"
+          }

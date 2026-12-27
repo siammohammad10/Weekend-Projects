@@ -116,7 +116,7 @@ internal static class Ui
     }
 
     static string Number(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    static string Ms(int ms) => $"0:0:{Number(Motion.On ? ms / 1000.0 : 0)}";
+    static string Ms(int ms) => $"0:0:{Number(Motion.On ? ms * Motion.Slow / 1000.0 : 0)}";
 
     // The outline for moving around with the Tab key. WPF only draws it for the keyboard, never after a click.
     static readonly Dictionary<double, Style> Outlines = [];

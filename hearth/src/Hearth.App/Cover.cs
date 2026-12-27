@@ -160,6 +160,11 @@ internal sealed class CoverWindow : Window
         UseLayoutRounding = true;
         var card = View(cover, target, app, why.Reason, cover.Explain(app.Name, why));
         Content = card;
+        if (double.TryParse(Environment.GetEnvironmentVariable("HEARTH_FILM_SCALE"), System.Globalization.CultureInfo.InvariantCulture, out var zoom))
+        {
+            Motion.Force = true;
+            ((FrameworkElement)card).LayoutTransform = new ScaleTransform(zoom, zoom);
+        }
         KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) cover.Minimize(); };
         Closing += (_, e) => { if (!_finished) { e.Cancel = true; cover.Minimize(); } };
 
