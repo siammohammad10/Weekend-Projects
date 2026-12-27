@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -30,7 +31,7 @@ internal static class Program
         }
 
         string dbPath = Store.DefaultPath();
-        string? render = null, tour = null, page = null, appKey = null, theme = null, date = null;
+        string? render = null, tour = null, monkey = null, page = null, appKey = null, theme = null, date = null;
         int width = 1120, height = 900;
         for (int i = 0; i < args.Length; i++)
         {
@@ -40,6 +41,8 @@ internal static class Program
                 case "--db": dbPath = Next(); break;
                 case "--render": render = Next(); break;
                 case "--tour": tour = Next(); break;
+                case "--monkey": monkey = Next(); break;
+                case "--culture": CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = new CultureInfo(Next()); break;
                 case "--page": page = Next(); break;
                 case "--app": appKey = Next(); break;
                 case "--theme": theme = Next(); break;
@@ -55,9 +58,10 @@ internal static class Program
 
         Theme.Load(theme is null ? null : theme == "dark");
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        if (render is null && tour is null && monkey is null) KeepRunning(app);
         Theme.Apply(app);
         Ui.ApplyScrollbarStyle(app);
-        using var store = new Store(dbPath);
+        using var store = Store.Open(dbPath);
 
         if (render is not null)
         {
@@ -65,6 +69,7 @@ internal static class Program
             catch (Exception e) { File.WriteAllText(render + ".error.txt", e.ToString()); return 4; }
         }
         if (tour is not null) return Tour.Run(app, new MainWindow(store, dbPath), tour);
+        if (monkey is not null) return Monkey.Run(app, new MainWindow(store, dbPath), monkey);
 
         // One dashboard at a time: if it's already open, bring it to the front.
         using var mutex = new Mutex(true, @"Local\Hearth.Dashboard", out bool first);
@@ -91,13 +96,32 @@ internal static class Program
         return app.Run();
     }
 
+    // One failed click or a busy file shouldn't close the window. Keep a note of it and carry on.
+    static void KeepRunning(Application app) => app.DispatcherUnhandledException += (_, e) =>
+    {
+        e.Handled = true;
+        Log(e.Exception);
+    };
+
+    public static void Log(Exception e)
+    {
+        try
+        {
+            var log = Path.Combine(Store.DataFolder(), "dashboard.log");
+            if (File.Exists(log) && new FileInfo(log).Length > 256 * 1024) File.Delete(log);
+            File.AppendAllText(log, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {e}\n");
+        }
+        catch (Exception) { }
+    }
+
     static int Paused(string dbPath, string[] rest)
     {
         if (rest.Length < 2) return 2;
         Theme.Load();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         Theme.Apply(app);
-        using var store = new Store(dbPath);
+        KeepRunning(app);
+        using var store = Store.Open(dbPath);
         _ = new Cover(app, store, rest[0], rest[1]);
         return app.Run();
     }

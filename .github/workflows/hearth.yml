@@ -19,7 +19,7 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     defaults:
       run:
         shell: pwsh
@@ -126,7 +126,19 @@ jobs:
       - name: Pause a real app and check the cover
         run: ./tests/cover/cover.ps1
 
+      - name: Check the programs on a real desktop
+        run: ./tests/system/system.ps1
+
+      - name: Count a site in a real browser
+        if: success() || failure()
+        run: |
+          npm install --no-save playwright@1.57.0
+          npx playwright install chromium
+          node tests/system/browser.mjs out tests/Hearth.Tests/bin/Release/net10.0/Hearth.Tests.dll
+          if ($LASTEXITCODE -ne 0) { throw 'The browser check failed' }
+
       - name: Measure the dashboard's memory
+        if: success() || failure()
         run: |
           $fx = Join-Path $env:RUNNER_TEMP 'fixture.db'
           $p = Start-Process -FilePath out/Hearth.exe -ArgumentList '--db', $fx -PassThru
@@ -140,7 +152,7 @@ jobs:
       - name: Print the drawings for review
         if: always()
         run: |
-          foreach ($f in Get-ChildItem renders/*.png, renders/tour/*.png, renders/cover/*.png) {
+          foreach ($f in Get-ChildItem renders -Recurse -Filter *.png) {
             "BEGIN-RENDER $($f.Name)"
             $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
             for ($i = 0; $i -lt $b64.Length; $i += 2000) { $b64.Substring($i, [Math]::Min(2000, $b64.Length - $i)) }
@@ -148,6 +160,7 @@ jobs:
           }
 
       - name: Build the installer and the portable zip
+        if: success() || failure()
         run: |
           choco install innosetup --no-progress -y | Out-Null
           $store = Get-Content extension/store.json -Raw | ConvertFrom-Json
@@ -191,6 +204,10 @@ jobs:
           Start-Sleep -Seconds 3
           foreach ($k in $checks.Keys) { if (Test-Path $k) { throw "Uninstall left $k" } }
           "Uninstalling removed them again"
+
+      - name: Update from older versions
+        if: success() || failure()
+        run: ./tests/system/update.ps1 -Setup "dist/Hearth-$env:VERSION-Setup.exe"
 
       - name: Build the extension for the stores
         run: |

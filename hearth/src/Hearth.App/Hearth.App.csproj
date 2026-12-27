@@ -26,7 +26,7 @@
     <!-- Server GC keeps more memory per core; the workstation GC with concurrency off stays smaller. -->
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-    <TieredPGO>true</TieredPGO>
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Fonts\*.ttf" />

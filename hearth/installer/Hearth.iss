@@ -156,6 +156,10 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
+  // An open browser would start the tracker again for the extension while its file is being replaced.
+  // Take the browsers' entries away for a moment; Setup writes them again below.
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.hearth');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.hearth');
   // Let a running tracker save what it counted, then make sure it has stopped.
   if FileExists(ExpandConstant('{app}\Hearth.Tracker.exe')) then
   begin

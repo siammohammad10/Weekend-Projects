@@ -17,6 +17,9 @@ internal abstract class Page(MainWindow main)
     // The part below the page's own header, for changes that keep the header still.
     public FrameworkElement? Body { get; protected set; }
 
+    // The window takes the body when it shows the page. Holding on to it here would keep the whole old page in memory.
+    public FrameworkElement? TakeBody() { var b = Body; Body = null; return b; }
+
     // Turning a schedule on, its hours and its days: the same card for bedtime and downtime.
     // Changes are functions of what's saved, so two quick ones both count.
     protected Border ScheduleCard(string title, bool enabled, TimeWindow w, Action<bool> turn, Action<Func<TimeWindow, TimeWindow>> change)
@@ -81,6 +84,7 @@ internal sealed class ActivityPage(MainWindow main) : Page(main)
     enum View { Day, Week, Report }
     View _view;
     DateOnly _day = main.Store.Today();
+    DateOnly _today = main.Store.Today();
     bool _showAllApps;
 
     public void ShowDay(DateOnly d) { _view = View.Day; _day = d; }
@@ -93,6 +97,9 @@ internal sealed class ActivityPage(MainWindow main) : Page(main)
     public override UIElement Build()
     {
         var today = Store.Today();
+        // Left open past midnight, "Today" moves on to the new day.
+        if (_day == _today) _day = today;
+        _today = today;
         var page = Stack();
 
         // Header: title, Day | Week | Report, and arrows to move through days or weeks.
@@ -453,6 +460,11 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
 
     UIElement Editor(string key, AppTimer? existing)
     {
+        if (Apps.AlwaysAllowed(key))
+            return Stack(
+                LimitRow(key, $"Used {Format.Duration(Store.UsedSeconds(key, Store.Today()))} today", null),
+                Caption("This one is never paused, so that you can always get around Windows and change your timers.").With(c => c.Margin = new Thickness(0, 14, 0, 14)),
+                Btn("OK", Done));
         if (_draftFor != key)
         {
             _draftFor = key;
@@ -672,7 +684,7 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
 
     static bool InStores()
     {
-        var ids = NativeHost.StoreIds.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "extension", "store.json"));
+        var ids = NativeHost.StoreIds.Load(System.IO.Path.Combine(Native.ProgramFolder, "extension", "store.json"));
         return ids.ChromeId is not null || ids.EdgeId is not null;
     }
 

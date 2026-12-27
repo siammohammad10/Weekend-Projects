@@ -2,6 +2,9 @@ using Hearth.Core;
 
 if (args.Length == 2 && args[0] == "--fixture") return Fixture.Write(args[1]);
 if (args.Length == 5 && args[0] == "--timer") return Fixture.Timer(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]));
+if (args.Length == 2 && args[0] == "--dump") return Fixture.Dump(args[1]);
+if (args.Length == 2 && args[0] == "--big") return Fixture.Big(args[1]);
+if (args.Length >= 3 && args[0] == "--set") return Fixture.Set(args[1], args[2], args[3..]);
 if (args.Length == 4 && args[0] == "--rule") return Fixture.Rule(args[1], args[2], args[3]);
 // The browser extension test starts this program as its native host, the way Chrome starts the tracker on Windows.
 if (args.Length > 0 && args[0].StartsWith("chrome-extension://", StringComparison.Ordinal))
@@ -505,6 +508,50 @@ Test("ignoring a limit lasts as long as it says", () =>
         Eq(PauseReason.Timer, Pausing.Check(key, 1860, timer, FocusSettings.Default, t0.AddMinutes(1)), "then paused again");
         store.SetTimer(key, 20);
         Eq(PauseReason.Timer, Pausing.Check(key, 1860, store.Timers().Single(), FocusSettings.Default, t0), "changing the timer ends it");
+    }
+    File.Delete(path);
+});
+
+Test("starts again when the history file is damaged, and keeps the old one", () =>
+{
+    var dir = Directory.CreateTempSubdirectory().FullName;
+    var path = Path.Combine(dir, "usage.db");
+    File.WriteAllText(path, new string('x', 9000));
+    using (var store = Store.Open(path))
+    {
+        store.SetTimer("steam.exe", 30);
+        Eq(1, store.Timers().Count, "a working file");
+    }
+    Eq(1, Directory.GetFiles(dir, "usage-damaged-*.db").Length, "the old file is kept");
+    using (var store = Store.Open(path)) Eq(1, store.Timers().Count, "and a good file is left alone");
+    Directory.Delete(dir, true);
+});
+
+Test("the tracker, dashboard and browser host can write at the same moment", () =>
+{
+    var path = TempDb();
+    new Store(path, chicago).Dispose();
+    var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+    var threads = Enumerable.Range(0, 4).Select(n => new Thread(() =>
+    {
+        try
+        {
+            using var store = new Store(path, chicago);
+            for (int i = 0; i < 60; i++)
+            {
+                store.Record([new MinuteUsage(29_000_000 + i, $"app{i}.exe", $"App {i}", 10)], []);
+                store.SetTimer($"app{i}.exe", 10 + n);
+            }
+        }
+        catch (Exception e) { errors.Add(e); }
+    })).ToList();
+    threads.ForEach(t => t.Start());
+    threads.ForEach(t => t.Join());
+    Eq("", string.Join("; ", errors.Select(e => e.Message)), "errors");
+    using (var store = new Store(path, chicago))
+    {
+        Eq(60, store.AllApps().Count, "each app once");
+        Eq(60, store.Timers().Count, "timers");
     }
     File.Delete(path);
 });

@@ -20,6 +20,57 @@ static class Fixture
         return usedSeconds > 0 ? 3 : 0;
     }
 
+    // What a database holds for today, as lines the PowerShell tests can read.
+    public static int Dump(string path)
+    {
+        using var store = new Store(path);
+        foreach (var a in store.Day(store.Today()).Apps) Console.WriteLine($"app|{a.App.Key}|{a.Seconds}");
+        foreach (var t in store.Timers()) Console.WriteLine($"timer|{t.AppKey}|{t.MinutesPerDay}|{store.UsedSeconds(t.AppKey, store.Today())}");
+        foreach (var k in new[] { "report.shown", "open.page", "window", "startup" }) Console.WriteLine($"setting|{k}|{store.Setting(k)}");
+        Console.WriteLine($"unlocks|{store.Day(store.Today()).Unlocks}");
+        return 0;
+    }
+
+    // Small changes for one test: bedtime now, Focus mode on some apps, a timer, a setting.
+    public static int Set(string path, string what, string[] rest)
+    {
+        using var store = new Store(path);
+        var now = TimeOnly.FromDateTime(store.Now());
+        switch (what)
+        {
+            case "bedtime": store.SetBedtime(new BedtimeSettings(true, new TimeWindow(now.AddHours(-1), now.AddHours(1), Days.Every), true)); break;
+            case "bedtime-off": store.SetBedtime(store.Bedtime() with { Enabled = false }); break;
+            case "focus": foreach (var key in rest) store.SetFocusApp(key, true); store.SetFocus(true); break;
+            case "downtime-soon": store.SetDowntime(true, new TimeWindow(now.AddMinutes(4), now.AddHours(2), Days.Every)); break;
+            case "timer": store.SetTimer(rest[0], int.Parse(rest[1])); break;
+            case "setting": store.SetSetting(rest[0], rest[1]); break;
+            default: return 2;
+        }
+        return 0;
+    }
+
+    // Over a year of heavy use of many apps and sites, to check the pages stay quick.
+    public static int Big(string path)
+    {
+        using var store = new Store(path);
+        var rng = new Random(3);
+        var keys = Enumerable.Range(0, 60).Select(i => $@"C:\Fixture\A program with a rather long name number {i}\program{i}.exe").Concat(Enumerable.Range(0, 60).Select(i => $"site:website{i}.com")).ToList();
+        foreach (var k in keys) store.App(k, Sites.IsSite(k) ? Sites.Name(k) : "A program with a rather long name number " + Apps.FileStem(k));
+        for (int d = 400; d >= 0; d--)
+        {
+            long start = store.StartOf(store.Today().AddDays(-d)).ToUnixTimeSeconds() / 60;
+            var rows = new List<MinuteUsage>();
+            for (int m = 480; m < 1380; m++)
+            {
+                rows.Add(new MinuteUsage(start + m, keys[rng.Next(keys.Count)], "", 40));
+                rows.Add(new MinuteUsage(start + m, keys[rng.Next(keys.Count)], "", 20));
+            }
+            store.Record(rows, [.. Enumerable.Range(0, 30).Select(i => DateTimeOffset.FromUnixTimeSeconds((start + 480 + i * 30) * 60))]);
+        }
+        foreach (var k in keys.Take(25)) store.SetTimer(k, 30);
+        return 0;
+    }
+
     // The same for a category's limit (nearly used up in another app) or downtime that lets one app through.
     public static int Rule(string path, string kind, string appKey)
     {

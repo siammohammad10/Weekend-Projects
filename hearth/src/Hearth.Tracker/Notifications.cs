@@ -46,7 +46,8 @@ internal sealed class NotificationCounter
                 string name = app?.DisplayInfo?.DisplayName is { Length: > 0 } d ? d : id;
                 _found.Enqueue((n.CreationTime, id, name));
             }
-            if (_seen.Count > 5000) _seen.Clear();
+            // Only remember the ones still in the notification center.
+            _seen.IntersectWith(list.Select(n => n.Id));
         }
         catch (Exception) { }
     }

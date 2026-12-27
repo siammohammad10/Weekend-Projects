@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -106,7 +107,8 @@ internal static class Charts
         return col;
     }
 
-    static string HourName(int h) => h == 0 ? "12 AM" : h < 12 ? $"{h} AM" : h == 12 ? "12 PM" : $"{h - 12} PM";
+    // Follows whether this PC shows a 12 or 24-hour clock.
+    static string HourName(int h) => CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H') ? $"{h:00}:00" : h == 0 ? "12 AM" : h < 12 ? $"{h} AM" : h == 12 ? "12 PM" : $"{h - 12} PM";
 
     public static FrameworkElement Hours(DaySummary day, List<(Category[] Members, Series S)> groups, double height)
     {

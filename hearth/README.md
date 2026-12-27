@@ -112,7 +112,7 @@ Measured on GitHub's Windows machine (the windows-2025 image), not yet on a desk
 | | Private memory | Working set |
 | --- | --- | --- |
 | Tracker, after 15 seconds | 4.7 MB | 16.4 MB |
-| Dashboard, with its window open | 52.8 MB | 122.3 MB |
+| Dashboard, with its window open | 48.6 MB | 118.6 MB |
 
 When you close the dashboard, it exits completely, and only the tracker is left. Task Manager's "Memory" column shows private memory.
 
@@ -131,6 +131,7 @@ hearth/
 ├── packaging/                  the .msix manifest, its icons, and the scripts that build and install it
 ├── tests/Hearth.Tests/     tests for the core, plus made-up data for drawing the pages in CI
 ├── tests/cover/                runs a real timer against Notepad and checks the cover
+├── tests/system/               checks the real programs on a desktop: times, midnight, updates, random clicks
 ├── tests/extension/            the extension's end-to-end test in Chromium
 ├── assets/                     the app icon
 ├── docs/                       the diagram in this README
@@ -170,15 +171,19 @@ The [GitHub workflow](../.github/workflows/hearth.yml) does all of this on every
 
 Checked on GitHub's Windows machine, on every change:
 
-- 42 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, category limits, limits by day, downtime, the weekly report, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
+- 44 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, category limits, limits by day, downtime, the weekly report, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
 - The tracker builds with Native AOT (1.7 MB), runs, creates its database, registers the browser host, answers a message the way Chrome sends it, and quits when asked.
 - The dashboard draws every page, in light and dark, in a small window and a 1920-wide one. The real window is also clicked through, including faster than the pages can move, with real mouse clicks too, to check that every transition finishes.
 - A timer on a real Notepad window: the cover comes up when the time is up, sits exactly on the window, follows it when it moves, takes the keyboard, and lets another app sit on top. OK, Close, Ignore limit and One more minute do what they say, and opening Notepad again covers it at once. A category limit counts time from another app in it, downtime covers Notepad but not an app that's allowed, and stopping the tracker takes the cover away and leaves Notepad open.
+- On a real desktop: the times come out within a second or two of what they should be, the tracker's memory and handles stay flat while switching apps, Focus mode covers two apps at once, a used-up timer ends at midnight, bedtime turns the screen gray and quitting brings the color back, Windows receives the 5-minute, downtime and weekly report notifications, clicking them opens the right page, and a damaged history file is set aside instead of stopping the app.
+- Over 1,700 random clicks through the dashboard, with a normal history, none, and over a year of heavy use, and in English, Bangla, German and Arabic.
+- Updating from 0.7.0 and 0.10.0 with the dashboard, the tracker and a browser running keeps the history, timers and settings.
+- The real extension in Chromium on Windows, with the real tracker: the site is counted and then covered.
 - Setup.exe installs without an administrator prompt, starts the tracker and sets it to start with Windows; the uninstaller removes the app and the startup entry.
 - The package installs with the Windows App SDK runtime, Windows starts its widget provider through COM, and the packaged tracker answers through its alias the way Chrome would start it. Then it's removed.
 - In Chromium on Linux, with the real extension and the same host code: the active site reaches the database, a used-up timer covers the tab (and new tabs on that site), removing the timer brings the site back, a category limit covers it and can be ignored from the page, Focus mode covers it, and a break lets it through.
 
-Not checked yet, because it needs a real desktop with a person using it: that the counts match a full day of real use, the tray icon and menu, the cover over Store apps, games and more than one display, bedtime grayscale, starting with Windows after a restart, the 5-minute and weekly report notifications, the extension in real Chrome and Edge on Windows, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
+Not checked yet, because it needs a real desktop with a person using it: that the counts match a full day of real use, the tray menu, locking and sleep, the cover over Store apps, games and more than one display, starting with Windows after a restart, how the notifications look, the extension in Chrome and Edge themselves, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
 
 ## What's next
 

@@ -33,7 +33,7 @@ public sealed class WeekSummary
 public sealed class Store : IDisposable
 {
     readonly Db _db;
-    readonly TimeZoneInfo _tz;
+    TimeZoneInfo _tz;
     readonly Dictionary<string, AppRow> _appsByKey = new(StringComparer.OrdinalIgnoreCase);
 
     public static string DataFolder()
@@ -54,11 +54,42 @@ public sealed class Store : IDisposable
 
     public Store(string path, TimeZoneInfo? tz = null)
     {
-        _tz = tz ?? TimeZoneInfo.Local;
+        _tz = tz ?? LocalZone();
         _db = new Db(path);
-        _db.Query("PRAGMA journal_mode=WAL");
-        _db.Execute("PRAGMA synchronous=NORMAL");
-        Migrate();
+        try
+        {
+            _db.Query("PRAGMA journal_mode=WAL");
+            _db.Execute("PRAGMA synchronous=NORMAL");
+            Migrate();
+        }
+        catch { _db.Dispose(); throw; }
+    }
+
+    // Opens the history file. If it's damaged, for example after a power cut or a disk problem, keeps it
+    // beside the new one and starts again, so counting never just stops.
+    public static Store Open(string path)
+    {
+        try { return new Store(path); }
+        catch (SqliteException e) when (e.IsDamaged)
+        {
+            var aside = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,
+                $"{Path.GetFileNameWithoutExtension(path)}-damaged-{DateTime.Now:yyyyMMdd-HHmmss}{Path.GetExtension(path)}");
+            File.Move(path, aside);
+            foreach (var extra in new[] { "-wal", "-shm" }) if (File.Exists(path + extra)) File.Delete(path + extra);
+            return new Store(path);
+        }
+    }
+
+    // The tests move midnight with HEARTH_TEST_UTC_OFFSET, in minutes, to see a day end without waiting for one.
+    static TimeZoneInfo LocalZone() =>
+        int.TryParse(Environment.GetEnvironmentVariable("HEARTH_TEST_UTC_OFFSET"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var m) && Math.Abs(m) <= 14 * 60
+            ? TimeZoneInfo.CreateCustomTimeZone("Test", TimeSpan.FromMinutes(m), "Test", "Test") : TimeZoneInfo.Local;
+
+    // After the PC's time zone changes, as on a trip.
+    public void ReloadTimeZone()
+    {
+        TimeZoneInfo.ClearCachedData();
+        _tz = LocalZone();
     }
 
     void Migrate()
@@ -204,7 +235,8 @@ public sealed class Store : IDisposable
             KeysChanged++;
             return App(key, name);
         }
-        _db.Execute("INSERT INTO apps (key, name, category) VALUES (?, ?, NULL)", key, string.IsNullOrWhiteSpace(name) ? Apps.FileStem(key) : name);
+        // Another part of Hearth may be adding the same app at this moment.
+        _db.Execute("INSERT OR IGNORE INTO apps (key, name, category) VALUES (?, ?, NULL)", key, string.IsNullOrWhiteSpace(name) ? Apps.FileStem(key) : name);
         return App(key, name);
     }
 

@@ -30,6 +30,7 @@ internal sealed class MainWindow : Window
     Page? _shown;
     // After a switch is flipped, the page is built again once the switch has finished moving.
     readonly DispatcherTimer _soon = new() { Interval = TimeSpan.FromMilliseconds(320) };
+    readonly DispatcherTimer _tidy = new(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(3) };
     ScrollViewer? _scroll;
     FrameworkElement? _body;
     long _dataVersion;
@@ -82,6 +83,15 @@ internal sealed class MainWindow : Window
         };
 
         _soon.Tick += (_, _) => { if (Mouse.LeftButton != MouseButtonState.Pressed) Refresh(Change.Body); };
+
+        // .NET keeps memory from pages that are gone in case it's needed again. Once you've stopped clicking for
+        // a moment, give it back to Windows.
+        _tidy.Tick += (_, _) =>
+        {
+            if (_content.Children.Count > 1 || Mouse.LeftButton == MouseButtonState.Pressed) return;
+            _tidy.Stop();
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        };
 
         // Keep the numbers fresh while the window is open: the tracker saves about every 30 seconds.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
@@ -246,6 +256,8 @@ internal sealed class MainWindow : Window
     public void Refresh(Change change = Change.Instant, bool enter = false, int direction = 0)
     {
         _soon.Stop();
+        _tidy.Stop();
+        _tidy.Start();
         _shown = _current;
         var old = _scroll;
         double offset = change != Change.Page && old is not null ? old.VerticalOffset : 0;
@@ -253,12 +265,13 @@ internal sealed class MainWindow : Window
         Motion.Entering = enter;
         var oldBody = _body;
         FrameworkElement built;
-        try { built = (FrameworkElement)_current.Build(); _body = _current.Body ?? built; }
-        catch (Exception e) { _body = built = Stack(Title("Something went wrong"), Caption(e.Message)); }
+        try { built = (FrameworkElement)_current.Build(); _body = _current.TakeBody() ?? built; }
+        catch (Exception e) { LastError = e; _body = built = Stack(Title("Something went wrong"), Caption(e.Message)); }
         finally { Motion.Entering = false; }
 
         var column = new Border { MaxWidth = 2000, Padding = new Thickness(36, 30, 36, 40), Child = built };
         _scroll = Scroll(column).With(s => s.Background = Theme.Window);
+        if (Motion.Force) _built.Add(new WeakReference(_scroll));
         if (offset > 0) _scroll.ScrollToVerticalOffset(offset);
 
         // Anything still fading from an earlier click goes at once.
@@ -292,6 +305,10 @@ internal sealed class MainWindow : Window
         });
     }
 
+    internal Exception? LastError { get; private set; }
+    // Pages that were built and are still in memory; only the one showing should be.
+    readonly List<WeakReference> _built = [];
+    internal int PagesAlive { get { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); return _built.Count(w => w.IsAlive); } }
     internal string CurrentName => _current.Name;
     // For the tour in CI: nothing left over from a transition.
     internal bool Settled => _content.Children.Count == 1 && _content.Children[0] == _scroll && _shown == _current

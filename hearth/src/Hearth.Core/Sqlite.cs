@@ -68,7 +68,11 @@ internal static partial class Native
     public static partial long LastInsertRowId(IntPtr db);
 }
 
-public sealed class SqliteException(string message) : Exception(message);
+public sealed class SqliteException(string message, int code = 0) : Exception(message)
+{
+    // SQLITE_CORRUPT and SQLITE_NOTADB: the file itself is broken, so trying again won't help.
+    public bool IsDamaged => (code & 0xFF) is 11 or 26;
+}
 
 public sealed class Db : IDisposable
 {
@@ -101,8 +105,8 @@ public sealed class Db : IDisposable
         if (!_cache.TryGetValue(sql, out var stmt))
         {
             var bytes = Utf8(sql);
-            if (Native.Prepare(_db, bytes, bytes.Length, out stmt, IntPtr.Zero) != SQLITE_OK)
-                throw new SqliteException($"{Error()} in: {sql}");
+            int prepared = Native.Prepare(_db, bytes, bytes.Length, out stmt, IntPtr.Zero);
+            if (prepared != SQLITE_OK) throw new SqliteException($"{Error()} in: {sql}", prepared);
             _cache[sql] = stmt;
         }
         Native.Reset(stmt);
@@ -134,7 +138,7 @@ public sealed class Db : IDisposable
         int rc;
         while ((rc = Native.Step(stmt)) == SQLITE_ROW) { }
         Native.Reset(stmt);
-        if (rc != SQLITE_DONE) throw new SqliteException($"{Error()} in: {sql}");
+        if (rc != SQLITE_DONE) throw new SqliteException($"{Error()} in: {sql}", rc);
         return Native.Changes(_db);
     }
 
@@ -147,7 +151,7 @@ public sealed class Db : IDisposable
         int rc;
         while ((rc = Native.Step(stmt)) == SQLITE_ROW) rows.Add(new Row(stmt));
         Native.Reset(stmt);
-        if (rc != SQLITE_DONE) throw new SqliteException($"{Error()} in: {sql}");
+        if (rc != SQLITE_DONE) throw new SqliteException($"{Error()} in: {sql}", rc);
         return rows;
     }
 

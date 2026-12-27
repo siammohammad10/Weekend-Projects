@@ -162,7 +162,11 @@ internal static partial class Native
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunValue = "Hearth";
 
-    public static string TrackerPath => System.IO.Path.Combine(AppContext.BaseDirectory, "Hearth.Tracker.exe");
+    // Where Hearth.exe is. AppContext.BaseDirectory isn't always that: a single-file program can unpack itself
+    // to a temporary folder and give that one instead, and the tracker isn't there.
+    public static string ProgramFolder => System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+
+    public static string TrackerPath => System.IO.Path.Combine(Native.ProgramFolder, "Hearth.Tracker.exe");
 
     public static void SetStartWithWindows(bool on)
     {
@@ -172,16 +176,17 @@ internal static partial class Native
             if (on) key.SetValue(RunValue, $"\"{TrackerPath}\"");
             else key.DeleteValue(RunValue, false);
         }
-        catch (Exception) { }
+        catch (Exception e) { Program.Log(e); }
     }
 
     public static void StartTrackerIfNeeded()
     {
         try
         {
-            if (Process.GetProcessesByName("Hearth.Tracker").Length > 0) return;
-            if (System.IO.File.Exists(TrackerPath)) Process.Start(new ProcessStartInfo(TrackerPath) { UseShellExecute = false });
+            // Chrome runs a second copy of the tracker to talk to the extension, so look for the one that counts.
+            if (System.Threading.Mutex.TryOpenExisting(@"Local\Hearth.Tracker", out var running)) { running.Dispose(); return; }
+            Process.Start(new ProcessStartInfo(TrackerPath) { UseShellExecute = false })?.Dispose();
         }
-        catch (Exception) { }
+        catch (Exception e) { Program.Log(e); }
     }
 }

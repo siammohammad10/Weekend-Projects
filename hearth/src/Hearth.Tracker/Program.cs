@@ -24,6 +24,8 @@ internal static unsafe class Program
     static readonly UsageCounter Counter = new();
     // Time on websites, counted a second time for the browser they're open in. Only its timer uses this.
     static readonly UsageCounter InBrowser = new();
+    static readonly List<MinuteUsage> Unsaved = [], UnsavedSites = [];
+    static readonly List<DateTimeOffset> UnsavedUnlocks = [];
     static Tray _tray = null!;
 
     static bool _locked, _displayOn = true;
@@ -54,6 +56,12 @@ internal static unsafe class Program
     [STAThread]
     static int Main(string[] args)
     {
+        try { return Run(args); }
+        catch (Exception e) { Log(e); return 1; }
+    }
+
+    static int Run(string[] args)
+    {
         // Ask a running tracker to save and quit (the installer uses this before updating).
         if (args.Contains("--quit"))
         {
@@ -72,7 +80,7 @@ internal static unsafe class Program
         // Started by Chrome or Edge for the extension: talk over stdin and stdout, then exit.
         if (args.Length > 0 && (args[0].StartsWith("chrome-extension://", StringComparison.Ordinal) || args.Contains("--native-host")))
         {
-            using var hostStore = new Store(dbPath);
+            using var hostStore = Store.Open(dbPath);
             new NativeHost(hostStore, Console.OpenStandardInput(), Console.OpenStandardOutput()).Run();
             return 0;
         }
@@ -82,7 +90,7 @@ internal static unsafe class Program
         if (Marshal.GetLastPInvokeError() == 183 /* ERROR_ALREADY_EXISTS */) return 0;
 
         _dbPath = dbPath;
-        _store = new Store(dbPath);
+        _store = Store.Open(dbPath);
         _today = _store.Today();
         _startedAt = Environment.TickCount64;
         ReloadSettings();
@@ -149,6 +157,11 @@ internal static unsafe class Program
                     }
                     else if ((int)wParam == PBT_APMSUSPEND) { Tick(); Save(); }
                     return 1;
+                case WM_TIMECHANGE:
+                    // Also sent when the time zone changes.
+                    _store.ReloadTimeZone();
+                    _todayCacheAt = -1;
+                    return IntPtr.Zero;
                 case WM_QUERYENDSESSION:
                     Tick();
                     Save();
@@ -225,15 +238,24 @@ internal static unsafe class Program
     static void Save()
     {
         _lastSave = Environment.TickCount64;
-        var usage = Counter.TakeUsage();
-        var unlocks = Counter.TakeUnlocks();
-        var sites = InBrowser.TakeUsage();
+        Unsaved.AddRange(Counter.TakeUsage());
+        UnsavedUnlocks.AddRange(Counter.TakeUnlocks());
+        UnsavedSites.AddRange(InBrowser.TakeUsage());
         InBrowser.TakeUnlocks();
-        try { _store.Record(usage, unlocks); _store.RecordSitesInBrowser(sites); }
+        bool any = Unsaved.Count > 0;
+        // If the file can't be written right now, keep what was counted and try again next time.
+        try
+        {
+            _store.Record(Unsaved, UnsavedUnlocks);
+            Unsaved.Clear();
+            UnsavedUnlocks.Clear();
+            _store.RecordSitesInBrowser(UnsavedSites);
+            UnsavedSites.Clear();
+        }
         catch (Exception e) { Log(e); return; }
         if (_store.KeysChanged != _keysChanged) { _keysChanged = _store.KeysChanged; _dataVersion = -1; }
         // What was just saved is no longer pending, so read the totals again from the file next time.
-        if (usage.Count > 0) SavedToday.Clear();
+        if (any) SavedToday.Clear();
         _todayCacheAt = -1;
     }
 
@@ -373,6 +395,7 @@ internal static unsafe class Program
         var exe = Path.Combine(AppContext.BaseDirectory, "Hearth.exe");
         if (!File.Exists(exe)) return;
         var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+        if (_dbPath != Store.DefaultPath()) { start.ArgumentList.Add("--db"); start.ArgumentList.Add(_dbPath); }
         if (page is not null) { start.ArgumentList.Add("--page"); start.ArgumentList.Add(page); }
         try { Process.Start(start); }
         catch (Exception e) { Log(e); }
@@ -383,10 +406,11 @@ internal static unsafe class Program
     static void RegisterStartup()
     {
         // On by default; the dashboard's settings can turn it off.
-        if (_store.Setting("startup") == "0") return;
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            // Setup adds the entry on every update, so take it out again for someone who turned it off.
+            if (_store.Setting("startup") == "0") { key.DeleteValue(RunValue, false); return; }
             var exe = Environment.ProcessPath;
             if (exe is not null) key.SetValue(RunValue, $"\"{exe}\"");
         }
