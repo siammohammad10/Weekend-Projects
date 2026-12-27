@@ -91,7 +91,7 @@ internal static partial class Native
     {
         var img = AppIcon(appKey, (int)Math.Round(size * 2));
         if (img is not null)
-            return new Image { Source = img, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+            return new Image { Source = img, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         var letter = string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
         return new Border
         {
@@ -100,6 +100,7 @@ internal static partial class Native
             CornerRadius = new CornerRadius(size * 0.24),
             Background = Theme.CategoryBrush(category),
             VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
             Child = Ui.T(letter, size * 0.5, Theme.SemiBold, Brushes.White).With(t =>
             {
                 t.HorizontalAlignment = HorizontalAlignment.Center;

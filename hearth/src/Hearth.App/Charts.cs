@@ -79,7 +79,7 @@ internal static class Charts
         return outer;
     }
 
-    static FrameworkElement Bar(IEnumerable<(Brush Color, long Seconds)> segments, long max, double height, double widthFrac, string tooltip)
+    static FrameworkElement Bar(IEnumerable<(Brush Color, long Seconds)> segments, long max, double height, double widthFrac, string tooltip, int delay)
     {
         var col = new Grid { Background = Brushes.Transparent, ToolTip = tooltip };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center };
@@ -98,14 +98,15 @@ internal static class Charts
             });
             first = false;
         }
-        col.SizeChanged += (_, e) => stack.Width = Math.Max(3, e.NewSize.Width * widthFrac);
+        col.SizeChanged += (_, e) => stack.Width = Math.Clamp(e.NewSize.Width * widthFrac, 3, 64);
+        Motion.Grow(stack, upwards: true, delay);
         col.Children.Add(stack);
         return col;
     }
 
     static string HourName(int h) => h == 0 ? "12 AM" : h < 12 ? $"{h} AM" : h == 12 ? "12 PM" : $"{h - 12} PM";
 
-    public static FrameworkElement Hours(DaySummary day, List<(Category[] Members, Series S)> groups)
+    public static FrameworkElement Hours(DaySummary day, List<(Category[] Members, Series S)> groups, double height)
     {
         long maxHour = 0;
         for (int h = 0; h < 24; h++)
@@ -115,7 +116,6 @@ internal static class Charts
             maxHour = Math.Max(maxHour, sum);
         }
         long max = NiceMax(Math.Max(maxHour, 1), hourly: true);
-        const double height = 150;
         var labels = Enumerable.Range(0, 24).Select(HourName).ToArray();
         var frame = Frame(24, max, height, out var bars, labels, i => i % 6 == 0);
         for (int h = 0; h < 24; h++)
@@ -125,17 +125,16 @@ internal static class Charts
             var tip = total == 0 ? $"{HourName(h)}: no screen time"
                 : $"{HourName(h)} to {HourName((h + 1) % 24)}: {Format.Duration(total)}\n" +
                   string.Join("\n", groups.Zip(segs).Where(z => z.Second.Item2 > 0).Select(z => $"{z.First.S.Label}  {Format.Duration(z.Second.Item2)}"));
-            var bar = Bar(segs, max, height, 0.62, tip);
+            var bar = Bar(segs, max, height, 0.62, tip, h * 6);
             Grid.SetColumn(bar, h);
             bars.Children.Add(bar);
         }
         return frame;
     }
 
-    public static FrameworkElement Week(WeekSummary week, List<(Category[] Members, Series S)> groups, long average, DateOnly today)
+    public static FrameworkElement Week(WeekSummary week, List<(Category[] Members, Series S)> groups, long average, DateOnly today, double height)
     {
         long max = NiceMax(Math.Max(Math.Max(week.DayTotals.Max(), average), 1), hourly: false);
-        const double height = 150;
         var labels = Enumerable.Range(0, 7).Select(i => week.Start.AddDays(i).DayOfWeek.ToString()[..1]).ToArray();
         var frame = Frame(7, max, height, out var bars, labels, _ => true);
         for (int d = 0; d < 7; d++)
@@ -143,7 +142,7 @@ internal static class Charts
             var date = week.Start.AddDays(d);
             var segs = groups.Select(g => (g.S.Color, g.Members.Sum(c => week.DayByCategory[d, (int)c]))).ToList();
             var tip = $"{date:dddd, MMM d}: {Format.Duration(week.DayTotals[d])}";
-            var bar = Bar(date > today ? [] : segs, max, height, 0.5, tip);
+            var bar = Bar(date > today ? [] : segs, max, height, 0.5, tip, d * 20);
             Grid.SetColumn(bar, d);
             bars.Children.Add(bar);
         }
@@ -196,6 +195,7 @@ internal static class Charts
                 Margin = new Thickness(1.5, 0, 1.5, 0),
                 ToolTip = $"{HourName(i)}: {values[i]} unlock{(values[i] == 1 ? "" : "s")}",
             };
+            if (values[i] > 0) Motion.Grow(b, upwards: true, i * 6);
             Grid.SetColumn(b, i);
             g.Children.Add(b);
         }

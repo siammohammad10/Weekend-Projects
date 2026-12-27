@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hearth",
   "short_name": "Hearth",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Counts time on websites for the Hearth app on this PC, and pauses sites when their timer runs out.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzgx1MuQH56eLE6Uu+gd1At0YnO/Xb0RtXeOJyYXJeK4AOARe8smFcZpRvq1ILSg6fKujLcGsY8Uramw+yrbgf55F6q/nspUL02FxjCt1cNk7+vdMA4xhwWYEWUZfkiIpFerYKlv0EgGmIaf/ONj122cZm2dtCZ+Xt1XiQLCXr+Q6+Pbl8N/hPjwrFF8GepYebjuDSQzwnfy6h65njnqLe7XeSVZeRQpc5XlJE1SGLOnwMGQp+S3F0gUd3zYvb7C7zGTCVZKqgm2CQw6XdpXhWwBu3rUKviTPi3A7hBtnYmYNWm9I+pzCyQdC6vokfaYUIfjPQrFRRGAamkQyOL67PQIDAQAB",
   "minimum_chrome_version": "116",

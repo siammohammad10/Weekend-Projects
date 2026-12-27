@@ -12,7 +12,7 @@ internal static class Program
 {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string? cls, string title);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
 
     [STAThread]
     static int Main(string[] args)
@@ -30,7 +30,7 @@ internal static class Program
         }
 
         string dbPath = Store.DefaultPath();
-        string? render = null, page = null, appKey = null, theme = null, date = null;
+        string? render = null, tour = null, page = null, appKey = null, theme = null, date = null;
         int width = 1120, height = 900;
         for (int i = 0; i < args.Length; i++)
         {
@@ -39,6 +39,7 @@ internal static class Program
             {
                 case "--db": dbPath = Next(); break;
                 case "--render": render = Next(); break;
+                case "--tour": tour = Next(); break;
                 case "--page": page = Next(); break;
                 case "--app": appKey = Next(); break;
                 case "--theme": theme = Next(); break;
@@ -63,13 +64,19 @@ internal static class Program
             try { return Render(app, store, dbPath, render, page, date, width, height); }
             catch (Exception e) { File.WriteAllText(render + ".error.txt", e.ToString()); return 4; }
         }
+        if (tour is not null) return Tour.Run(app, new MainWindow(store, dbPath), tour);
 
         // One dashboard at a time: if it's already open, bring it to the front.
         using var mutex = new Mutex(true, @"Local\Hearth.Dashboard", out bool first);
         if (!first)
         {
-            var existing = FindWindow(null, "Hearth");
-            if (existing != IntPtr.Zero) { ShowWindow(existing, 9 /* SW_RESTORE */); SetForegroundWindow(existing); }
+            // Look at our own processes only: a folder window can also be called Hearth.
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("Hearth"))
+            {
+                if (p.Id == Environment.ProcessId || p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle != "Hearth") continue;
+                if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9 /* SW_RESTORE */);
+                SetForegroundWindow(p.MainWindowHandle);
+            }
             return 0;
         }
 
@@ -100,6 +107,7 @@ internal static class Program
     // Draws a page to a PNG without showing a window. CI uses it to check the layout.
     static int Render(Application app, Store store, string dbPath, string path, string? page, string? date, int width, int height)
     {
+        Motion.Off = true;
         var main = new MainWindow(store, dbPath);
         if (page == "paused")
         {

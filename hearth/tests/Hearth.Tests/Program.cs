@@ -489,6 +489,18 @@ Test("updating from 0.5 brings back the browser table", () =>
     File.Delete(path);
 });
 
+Test("shows app names without .exe", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        Eq("SnippingTool", store.App(@"C:\Apps\SnippingTool.exe", "SnippingTool.exe").Name, "new app");
+        Eq("SnippingTool", store.FindApp(@"C:\Apps\SnippingTool.exe")!.Name, "read back");
+        Eq("Google Chrome", store.App("chrome.exe", "Google Chrome").Name, "a normal name");
+    }
+    File.Delete(path);
+});
+
 Test("reads the extension's store IDs and allows them", () =>
 {
     var path = Path.Combine(Path.GetTempPath(), $"store-{Guid.NewGuid():N}.json");

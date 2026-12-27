@@ -110,6 +110,13 @@ public static class Apps
         return s;
     }
 
+    // Some programs describe themselves as "SnippingTool.exe". Show that without the ending.
+    public static string DisplayName(string name)
+    {
+        name = name.Trim();
+        return name.Length > 4 && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    }
+
     // Programs that are part of Windows itself and are never paused or counted as an app.
     static readonly HashSet<string> Shell = new(StringComparer.OrdinalIgnoreCase)
     {

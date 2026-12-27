@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -5,12 +6,18 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Hearth.Core;
 using static Hearth.App.Ui;
+using ShapePath = System.Windows.Shapes.Path;
 
 namespace Hearth.App;
+
+// How a page changes: at once, by fading the part below its header, or as a whole new page.
+internal enum Change { Instant, Body, Page }
 
 // The dashboard: a sidebar on the left and the chosen page on the right.
 internal sealed class MainWindow : Window
 {
+    const double RowHeight = 38, RowPitch = 42;
+
     public Store Store { get; }
     public string DbPath { get; }
     readonly List<Page> _pages;
@@ -18,18 +25,26 @@ internal sealed class MainWindow : Window
     readonly TimersPage _timers;
     Page _current;
     readonly Grid _root = new();
-    readonly Border _content = new();
-    readonly StackPanel _nav = new() { Margin = new Thickness(12, 0, 12, 0) };
+    readonly Grid _content = new() { ClipToBounds = true };
+    readonly TranslateTransform _markerAt = new();
+    readonly List<(Button Row, ShapePath Icon, TextBlock Label)> _nav = [];
     ScrollViewer? _scroll;
+    FrameworkElement? _body;
     long _dataVersion;
+    bool _fullScreen;
+    WindowState _before;
+
+    // Set from the window's size: a taller window gets a taller chart and a longer list.
+    public double ChartHeight { get; private set; } = 150;
+    public int ListRows { get; private set; } = 8;
 
     public MainWindow(Store store, string dbPath)
     {
         Store = store;
         DbPath = dbPath;
         Title = "Hearth";
-        Width = 1120;
-        Height = 780;
+        Width = 1240;
+        Height = 820;
         MinWidth = 820;
         MinHeight = 560;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -37,15 +52,108 @@ internal sealed class MainWindow : Window
         FontFamily = Theme.Font;
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        RestoreWindow();
 
         _activity = new ActivityPage(this);
         _timers = new TimersPage(this);
         _pages = [_activity, _timers, new BedtimePage(this), new FocusPage(this), new SettingsPage(this)];
         _current = _activity;
 
+        _root.Background = Theme.Window;
         _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
         _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_content, 1);
+        _root.Children.Add(_content);
+        _root.Children.Add(Sidebar());
+        Content = _root;
+        _dataVersion = Store.DataVersion;
 
+        // The page is built once the window's size is known, and again when the size changes enough to matter.
+        var resized = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        resized.Tick += (_, _) => { resized.Stop(); Refresh(); };
+        _content.SizeChanged += (_, e) =>
+        {
+            bool first = _scroll is null;
+            if (!FitTo(e.NewSize) && !first) return;
+            if (first) Refresh(enter: true);
+            else { resized.Stop(); resized.Start(); }
+        };
+
+        // Keep the numbers fresh while the window is open: the tracker saves about every 30 seconds.
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        timer.Tick += (_, _) =>
+        {
+            long v = Store.DataVersion;
+            bool busy = _content.IsKeyboardFocusWithin || _content.Children.Count > 1 || Mouse.LeftButton == MouseButtonState.Pressed;
+            if (v != _dataVersion && !busy) { _dataVersion = v; Refresh(); }
+        };
+        timer.Start();
+
+        SourceInitialized += (_, _) => Native.StyleTitleBar(this);
+        Closing += (_, _) => RememberWindow();
+        PreviewKeyDown += (_, e) =>
+        {
+            // Ctrl+1..5 jump between pages; F11 is full screen.
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key >= Key.D1 && e.Key <= Key.D5) { Show(_pages[e.Key - Key.D1]); e.Handled = true; }
+            else if (e.Key == Key.F11) { FullScreen(!_fullScreen); e.Handled = true; }
+            else if (e.Key == Key.Escape && _fullScreen) { FullScreen(false); e.Handled = true; }
+        };
+    }
+
+    // ---------- window ----------
+
+    // Opens filling the screen the first time, then however it was left.
+    void RestoreWindow()
+    {
+        var size = Store.Setting("window")?.Split('x');
+        if (size is [var w, var h]
+            && double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var width)
+            && double.TryParse(h, NumberStyles.Float, CultureInfo.InvariantCulture, out var height))
+        {
+            Width = Math.Clamp(width, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
+            Height = Math.Clamp(height, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
+        }
+        else WindowState = WindowState.Maximized;
+    }
+
+    void RememberWindow()
+    {
+        if (WindowState == WindowState.Minimized) return;
+        try
+        {
+            Store.SetSetting("window", _fullScreen || WindowState == WindowState.Maximized ? "max"
+                : string.Create(CultureInfo.InvariantCulture, $"{ActualWidth:0}x{ActualHeight:0}"));
+        }
+        catch (Exception) { }
+    }
+
+    void FullScreen(bool on)
+    {
+        if (on == _fullScreen) return;
+        _fullScreen = on;
+        if (on) _before = WindowState;
+        // Windows only covers the taskbar if the window is maximized after its frame is gone.
+        WindowState = WindowState.Normal;
+        WindowStyle = on ? WindowStyle.None : WindowStyle.SingleBorderWindow;
+        ResizeMode = on ? ResizeMode.NoResize : ResizeMode.CanResize;
+        WindowState = on ? WindowState.Maximized : _before;
+    }
+
+    // Returns whether the page needs building again for this size.
+    public bool FitTo(Size size)
+    {
+        double chart = Math.Round(Math.Clamp(size.Height - 670, 150, size.Width - 72 >= Columns.WideFrom ? 440 : 220) / 10) * 10;
+        int rows = size.Width - 72 >= Columns.WideFrom ? Math.Max(8, (int)((size.Height - 190) / 62)) : 8;
+        if (chart == ChartHeight && rows == ListRows) return false;
+        ChartHeight = chart;
+        ListRows = rows;
+        return true;
+    }
+
+    // ---------- sidebar ----------
+
+    DockPanel Sidebar()
+    {
         var sidebar = new DockPanel { Background = Theme.Sidebar };
         var brand = Stack(Orientation.Horizontal,
             new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/icon.png")), Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0) },
@@ -56,33 +164,56 @@ internal sealed class MainWindow : Window
         var footer = Caption("Counting on this PC only").With(c => c.Margin = new Thickness(22, 0, 12, 20));
         DockPanel.SetDock(footer, Dock.Bottom);
         sidebar.Children.Add(footer);
-        sidebar.Children.Add(_nav);
-        _root.Children.Add(sidebar);
 
-        Grid.SetColumn(_content, 1);
-        _root.Children.Add(_content);
-        Content = _root;
-
-        Refresh();
-        _dataVersion = Store.DataVersion;
-
-        // Keep the numbers fresh while the window is open: the tracker saves about every 30 seconds.
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-        timer.Tick += (_, _) =>
+        // The highlight is one shape that slides to the page you pick.
+        var marker = new Border
         {
-            long v = Store.DataVersion;
-            if (v != _dataVersion && !IsKeyboardFocusWithin) { _dataVersion = v; Refresh(keepScroll: true); }
+            Height = RowHeight, CornerRadius = new CornerRadius(10), Background = Theme.Selected,
+            VerticalAlignment = VerticalAlignment.Top, RenderTransform = _markerAt,
         };
-        timer.Start();
-        SourceInitialized += (_, _) => Native.StyleTitleBar(this);
-        PreviewKeyDown += (_, e) =>
+        var rows = Stack();
+        foreach (var page in _pages)
         {
-            // Ctrl+1..5 jump between pages.
-            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key >= Key.D1 && e.Key <= Key.D5) { Show(_pages[e.Key - Key.D1]); e.Handled = true; }
-        };
+            var icon = Glyph(page.Glyph, Theme.Secondary).With(g => g.Margin = new Thickness(0, 0, 12, 0));
+            var label = T(page.Name, 14, Theme.Medium);
+            var row = RowButton(Stack(Orientation.Horizontal, icon, label), () => Show(page)).With(b =>
+            {
+                b.Height = RowHeight;
+                b.Margin = new Thickness(0, 0, 0, RowPitch - RowHeight);
+                b.Padding = new Thickness(10, 0, 10, 0);
+                System.Windows.Automation.AutomationProperties.SetName(b, page.Name);
+            });
+            _nav.Add((row, icon, label));
+            rows.Children.Add(row);
+        }
+        sidebar.Children.Add(new Grid { Margin = new Thickness(12, 0, 12, 0), Children = { marker, rows } });
+        MarkCurrent();
+        return sidebar;
     }
 
-    public void Show(Page page) { _current = page; Refresh(); }
+    void MarkCurrent()
+    {
+        for (int i = 0; i < _nav.Count; i++)
+        {
+            bool on = _pages[i] == _current;
+            _nav[i].Icon.Stroke = on ? Theme.Accent : Theme.Secondary;
+            _nav[i].Label.FontWeight = on ? Theme.SemiBold : Theme.Medium;
+        }
+        Motion.Glide(_markerAt, TranslateTransform.YProperty, _pages.IndexOf(_current) * RowPitch, 320);
+    }
+
+    // ---------- pages ----------
+
+    public void Show(Page page)
+    {
+        if (page == _current && _scroll is not null) { Refresh(); return; }
+        int direction = _pages.IndexOf(page) >= _pages.IndexOf(_current) ? 1 : -1;
+        _current = page;
+        MarkCurrent();
+        // Before the window has a size, the page is built when it gets one.
+        if (_scroll is not null) Refresh(Change.Page, enter: true, direction);
+    }
+
     public void ShowPage(string name)
     {
         if (name.Equals("week", StringComparison.OrdinalIgnoreCase)) { _activity.ShowWeek(); Show(_activity); return; }
@@ -92,32 +223,54 @@ internal sealed class MainWindow : Window
     public void ShowTimers(string appKey) { _timers.Edit(appKey); Show(_timers); }
     public void ShowDay(DateOnly day) { _activity.ShowDay(day); Show(_activity); }
 
-    public void Refresh(bool keepScroll = false)
+    // Builds the current page again. The old one stays on top and fades away, so nothing flashes.
+    public void Refresh(Change change = Change.Instant, bool enter = false, int direction = 0)
     {
-        double offset = keepScroll && _scroll is not null ? _scroll.VerticalOffset : 0;
-        _nav.Children.Clear();
-        foreach (var p in _pages)
-        {
-            bool on = p == _current;
-            var row = Stack(Orientation.Horizontal,
-                Glyph(p.Glyph, on ? Theme.Accent : Theme.Secondary).With(g => g.Margin = new Thickness(0, 0, 12, 0)),
-                T(p.Name, 14, on ? Theme.SemiBold : Theme.Medium, Theme.Text));
-            var page = p;
-            _nav.Children.Add(RowButton(row, () => Show(page), on).With(b =>
-            {
-                b.Margin = new Thickness(0, 0, 0, 2);
-                b.Padding = new Thickness(12, 9, 12, 9);
-                System.Windows.Automation.AutomationProperties.SetName(b, p.Name);
-            }));
-        }
-        UIElement body;
-        try { body = _current.Build(); }
-        catch (Exception e) { body = Stack(Title("Something went wrong"), Caption(e.Message)); }
-        var column = new Border { MaxWidth = 760, Padding = new Thickness(36, 30, 36, 40), Child = body, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var host = new Grid();
-        host.Children.Add(column);
-        _scroll = Scroll(host);
-        _content.Child = _scroll;
+        var old = _scroll;
+        double offset = change != Change.Page && old is not null ? old.VerticalOffset : 0;
+
+        Motion.Entering = enter;
+        var oldBody = _body;
+        FrameworkElement built;
+        try { built = (FrameworkElement)_current.Build(); _body = _current.Body ?? built; }
+        catch (Exception e) { _body = built = Stack(Title("Something went wrong"), Caption(e.Message)); }
+        finally { Motion.Entering = false; }
+
+        var column = new Border { MaxWidth = 2000, Padding = new Thickness(36, 30, 36, 40), Child = built };
+        _scroll = Scroll(column).With(s => s.Background = Theme.Window);
         if (offset > 0) _scroll.ScrollToVerticalOffset(offset);
+
+        // Anything still fading from an earlier click goes at once.
+        for (int i = _content.Children.Count - 1; i >= 0; i--)
+            if (_content.Children[i] != old) _content.Children.RemoveAt(i);
+        _content.Children.Insert(0, _scroll);
+        if (old is null) return;
+        if (change == Change.Instant || !Motion.On) { _content.Children.Remove(old); return; }
+
+        old.IsHitTestVisible = false;
+        if (change == Change.Body && oldBody is not null && old.IsLoaded)
+        {
+            // The header stays; only what's below it changes.
+            double top = Math.Clamp(oldBody.TranslatePoint(new Point(0, 0), old).Y, 0, old.ActualHeight);
+            old.Clip = new RectangleGeometry(new Rect(0, top, old.ActualWidth, old.ActualHeight - top));
+        }
+        old.CacheMode = new BitmapCache(VisualTreeHelper.GetDpi(this).DpiScaleX);
+
+        var at = new TranslateTransform();
+        FrameworkElement moving = change == Change.Page ? column : _body;
+        bool sideways = change == Change.Body && direction != 0;
+        double from = change == Change.Page ? 18 * direction : 32 * direction;
+        moving.RenderTransform = at;
+        var property = sideways ? TranslateTransform.XProperty : TranslateTransform.YProperty;
+        if (direction != 0) at.SetValue(property, from);
+        Motion.AfterLayout(Dispatcher, () =>
+        {
+            if (!_content.Children.Contains(old)) { at.SetValue(property, 0.0); return; }
+            if (direction != 0) Motion.Run(at, property, from, 0, 380);
+            Motion.Run(old, OpacityProperty, 1, 0, 200, done: () => _content.Children.Remove(old));
+        });
     }
+
+    // For the tour in CI: nothing left over from a transition.
+    internal bool Settled => _content.Children.Count == 1 && _content.Children[0] == _scroll && _markerAt.Y == _pages.IndexOf(_current) * RowPitch;
 }

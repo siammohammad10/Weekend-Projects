@@ -31,6 +31,7 @@ internal sealed class PausedWindow : Window
         bool focus = reason == "focus";
         var icon = Native.IconView(appKey, name, app.Category, 64);
         icon.Opacity = 0.55;
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
         var gray = new Border { Child = icon, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 18) };
 
         var buttons = Stack(Orientation.Horizontal);

@@ -97,7 +97,9 @@ jobs:
           New-Item -ItemType Directory -Force renders | Out-Null
           $pages = @(
             @('activity', 'light'), @('activity', 'dark'), @('week', 'light'), @('timers', 'light'),
-            @('bedtime', 'light'), @('focus', 'dark'), @('settings', 'light'), @('paused', 'light'), @('activity', 'light', '1120x2100')
+            @('bedtime', 'light'), @('focus', 'dark'), @('settings', 'light'), @('paused', 'light'), @('activity', 'light', '1120x2100'),
+            @('activity', 'dark', '1920x1000'), @('week', 'light', '1920x1000'), @('timers', 'dark', '1920x1000'),
+            @('bedtime', 'dark', '1920x1000'), @('focus', 'light', '1920x1000'), @('settings', 'dark', '1920x1000')
           )
           foreach ($pg in $pages) {
             $size = if ($pg.Count -gt 2) { $pg[2] } else { '1120x900' }
@@ -110,6 +112,14 @@ jobs:
             }
           }
           Get-ChildItem renders | Format-Table Name, Length
+
+      - name: Click through the real window and check every transition finishes
+        run: |
+          $fx = Join-Path $env:RUNNER_TEMP 'fixture.db'
+          $p = Start-Process -FilePath out/Hearth.exe -ArgumentList '--db', $fx, '--tour', 'renders/tour', '--theme', 'dark' -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "The tour didn't finish" }
+          Get-Content renders/tour/tour.txt
+          if ($p.ExitCode -ne 0) { throw "The tour failed with code $($p.ExitCode)" }
 
       - name: Measure the dashboard's memory
         run: |
@@ -124,7 +134,7 @@ jobs:
 
       - name: Print the drawings for review
         run: |
-          foreach ($f in Get-ChildItem renders/*.png) {
+          foreach ($f in Get-ChildItem renders/*.png, renders/tour/*.png) {
             "BEGIN-RENDER $($f.Name)"
             $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
             for ($i = 0; $i -lt $b64.Length; $i += 2000) { $b64.Substring($i, [Math]::Min(2000, $b64.Length - $i)) }

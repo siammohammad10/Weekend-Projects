@@ -156,6 +156,7 @@ public sealed class Store : IDisposable
 
     public AppRow App(string key, string? name = null)
     {
+        if (name is not null) name = Apps.DisplayName(name);
         if (_appsByKey.TryGetValue(key, out var cached))
         {
             if (name is not null && name != cached.Name && !string.IsNullOrWhiteSpace(name))
@@ -177,7 +178,7 @@ public sealed class Store : IDisposable
     }
 
     static AppRow ToApp(Db.Row r) =>
-        new(r.Long(0), r.Text(1), r.Text(2), r.IsNull(3) ? Categories.Guess(r.Text(1)) : (Category)r.Int(3));
+        new(r.Long(0), r.Text(1), Apps.DisplayName(r.Text(2)), r.IsNull(3) ? Categories.Guess(r.Text(1)) : (Category)r.Int(3));
 
     public AppRow? FindApp(string key)
     {

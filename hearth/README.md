@@ -6,7 +6,7 @@ Screen time for a Windows PC, like Digital Wellbeing on Android or Screen Time o
 
 Everything stays on the PC. Nothing is sent anywhere. (Before version 0.7 it was called Windows Screen Time; updating keeps your history.)
 
-> **Status:** a pre-release, not tried on a real PC yet. GitHub's Windows machine builds it, runs the tests, installs and uninstalls it, runs the tracker and draws every page, and the website extension is tested end to end in Chromium (see [What's been checked](#whats-been-checked)). Counting on a real desktop, pausing apps and bedtime grayscale still need a first run on a real computer.
+> **Status:** a pre-release. It has been installed on a Windows PC, where it opens and counts apps, but most of it hasn't been tried there yet. GitHub's Windows machine builds it, runs the tests, installs and uninstalls it, runs the tracker and draws every page, and the website extension is tested end to end in Chromium (see [What's been checked](#whats-been-checked)). Whether the counts match a full day of use, pausing apps and bedtime grayscale still need trying on a real computer.
 
 ## What it does
 
@@ -75,11 +75,12 @@ Settings then says "Counting websites in Chrome". When a site's timer runs out, 
 ## Using it
 
 - **Activity:** switch between **Day** and **Week** at the top, and use the arrows to look at earlier days. Hover over a bar to see that hour's breakdown. Click an app in Most used to give it a timer.
-- **App timers:** click **Add a timer**, pick an app or website you've used this week, choose a limit, and save. When the time is up, a "paused" screen covers the app. **Close** asks the app to close (so it can save your work), and **OK** minimizes it. Opening it again brings the paused screen back until midnight.
+- **App timers:** pick an app or website you've used this week under **Add a timer**, choose a limit, and save. When the time is up, a "paused" screen covers the app. **Close** asks the app to close (so it can save your work), and **OK** minimizes it. Opening it again brings the paused screen back until midnight.
 - **Bedtime:** turn it on and set the start, end and days. The screen goes gray from the start time and comes back in the morning, or as soon as you turn bedtime off or quit the tracker.
 - **Focus mode:** switch on the apps that distract you, then **Turn on now**.
 - **Widget:** in the package version, add it from the Widgets board (Win + W). Small shows today's total; medium adds your top three apps; large adds unlocks and any timer with less than 15 minutes left. Clicking it opens the dashboard.
 - **Notifications:** in the package version, Activity shows how many notifications each app sent that day, once you click **Allow**. The app counts them; it never reads or stores what they say.
+- **Window:** it opens filling the screen the first time, then however you left it. **F11** covers the taskbar too, and F11 or Esc goes back. Ctrl+1 to Ctrl+5 jump between pages. If you turn off animation effects in Windows, the pages change without moving.
 - **Settings:** see whether websites are being counted, change an app's category if the guess is wrong, open the data folder, or delete your history.
 
 Windows itself, File Explorer, Task Manager, Settings and this app are never paused, so you can always change a timer.
@@ -165,14 +166,14 @@ The [GitHub workflow](../.github/workflows/hearth.yml) does all of this on every
 
 Checked on GitHub's Windows machine, on every change:
 
-- 32 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
+- 33 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
 - The tracker builds with Native AOT (1.7 MB), runs, creates its database, registers the browser host, answers a message the way Chrome sends it, and quits when asked.
-- The dashboard draws every page, in light and dark.
+- The dashboard draws every page, in light and dark, in a small window and a 1920-wide one. The real window is also clicked through, including faster than the pages can move, to check that every transition finishes.
 - Setup.exe installs without an administrator prompt, starts the tracker and sets it to start with Windows; the uninstaller removes the app and the startup entry.
 - The package installs with the Windows App SDK runtime, Windows starts its widget provider through COM, and the packaged tracker answers through its alias the way Chrome would start it. Then it's removed.
 - In Chromium on Linux, with the real extension and the same host code: the active site reaches the database, a used-up timer covers the tab (and new tabs on that site), removing the timer brings the site back, Focus mode covers it, and a break lets it through.
 
-Not checked yet, because it needs a real desktop with a person using it: that the counts match real use, the tray icon and menu, the paused screen appearing over a real app, closing and minimizing apps from it, bedtime grayscale, starting with Windows after a restart, the extension in real Chrome and Edge on Windows, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
+Not checked yet, because it needs a real desktop with a person using it: that the counts match a full day of real use, the tray icon and menu, the paused screen appearing over a real app, closing and minimizing apps from it, bedtime grayscale, starting with Windows after a restart, the extension in real Chrome and Edge on Windows, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
 
 ## What's next
 

@@ -33,7 +33,6 @@ static class Fixture
             int[] activeHours = [8, 9, 10, 11, 13, 14, 15, 16, 19, 20, 21, 22];
             foreach (int h in activeHours)
             {
-                if (d == 0 && h > DateTime.Now.Hour) continue;
                 int minutes = rng.Next(12, 50);
                 unlocks.Add(start.AddHours(h).AddMinutes(rng.Next(0, 10)));
                 for (int m = 0; m < minutes; m++)

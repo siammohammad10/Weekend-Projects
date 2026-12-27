@@ -26,7 +26,7 @@ internal static class Ui
 
     public static TextBlock Title(string text) => T(text, 28, Theme.Bold).With(t => t.Margin = new Thickness(0, 0, 0, 4));
     public static TextBlock Caption(string text) => T(text, 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap).With(t => { t.MaxWidth = 580; t.HorizontalAlignment = HorizontalAlignment.Left; });
-    public static TextBlock SectionLabel(string text) => T(text, 13, Theme.SemiBold, Theme.Secondary).With(t => t.Margin = new Thickness(4, 22, 0, 8));
+    public static TextBlock SectionLabel(string text, double top = 22) => T(text, 13, Theme.SemiBold, Theme.Secondary).With(t => t.Margin = new Thickness(4, top, 0, 8));
 
     public static T With<T>(this T element, Action<T> setup) { setup(element); return element; }
 
@@ -70,6 +70,9 @@ internal static class Ui
 
     // ---------- buttons ----------
 
+    // Buttons are rounded rectangles. WPF stretches a radius bigger than half the height into an oval.
+    const double ButtonRadius = 9;
+
     static readonly Dictionary<string, ControlTemplate> Templates = [];
 
     static ControlTemplate ButtonTemplate(double radius)
@@ -101,7 +104,7 @@ internal static class Ui
     {
         var b = new Button
         {
-            Template = ButtonTemplate(999),
+            Template = ButtonTemplate(ButtonRadius),
             Content = T(text, size, Theme.SemiBold, kind switch
             {
                 Kind.Primary => Theme.AccentText,
@@ -110,7 +113,7 @@ internal static class Ui
                 _ => Theme.Text,
             }),
             Background = kind switch { Kind.Primary => Theme.Accent, Kind.Plain => Brushes.Transparent, _ => Theme.Fill },
-            Padding = kind == Kind.Plain ? new Thickness(6, 4, 6, 4) : new Thickness(18, 8, 18, 8),
+            Padding = kind == Kind.Plain ? new Thickness(6, 4, 6, 4) : new Thickness(14, 6, 14, 6),
             Cursor = System.Windows.Input.Cursors.Hand,
             FocusVisualStyle = null,
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -150,7 +153,8 @@ internal static class Ui
                                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="CheckBox">
                   <Grid Width="50" Height="30" Background="Transparent">
                     <Border x:Name="ring" CornerRadius="15" BorderThickness="2" BorderBrush="Transparent" Margin="-2"/>
-                    <Border x:Name="track" CornerRadius="15" Background="{off}"/>
+                    <Border CornerRadius="15" Background="{off}"/>
+                    <Border x:Name="track" CornerRadius="15" Background="{accent}" Opacity="0"/>
                     <Border x:Name="knob" Width="26" Height="26" CornerRadius="13" Background="White"
                             HorizontalAlignment="Left" Margin="2,0,0,0">
                       <Border.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.22"/></Border.Effect>
@@ -158,7 +162,7 @@ internal static class Ui
                   </Grid>
                   <ControlTemplate.Triggers>
                     <Trigger Property="IsChecked" Value="True">
-                      <Setter TargetName="track" Property="Background" Value="{accent}"/>
+                      <Setter TargetName="track" Property="Opacity" Value="1"/>
                       <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
                       <Setter TargetName="knob" Property="Margin" Value="0,0,2,0"/>
                     </Trigger>
@@ -171,6 +175,22 @@ internal static class Ui
         var c = new CheckBox { Template = t, IsChecked = on, Cursor = System.Windows.Input.Cursors.Hand, FocusVisualStyle = null };
         System.Windows.Automation.AutomationProperties.SetName(c, accessibleName);
         c.Click += (_, _) => changed(c.IsChecked == true);
+
+        // The page is rebuilt when something changes, so slide the knob from where it was before that.
+        bool was = Motion.Previous($"switch {accessibleName}", on ? 1 : 0) == 1;
+        if (was != on && Motion.On)
+        {
+            c.Loaded += Slide;
+            void Slide(object s, RoutedEventArgs e)
+            {
+                c.Loaded -= Slide;
+                if (c.Template.FindName("knob", c) is not Border knob || c.Template.FindName("track", c) is not Border track) return;
+                var at = new TranslateTransform();
+                knob.RenderTransform = at;
+                Motion.Run(at, TranslateTransform.XProperty, on ? -20 : 20, 0, 260);
+                Motion.Run(track, UIElement.OpacityProperty, on ? 0 : 1, on ? 1 : 0, 220);
+            }
+        }
         return c;
     }
 
@@ -178,37 +198,59 @@ internal static class Ui
 
     public static Border Segmented(string[] options, int selected, Action<int> changed)
     {
-        var grid = new UniformGrid { Rows = 1, Columns = options.Length };
-        var outer = new Border { Background = Theme.Fill, CornerRadius = new CornerRadius(9), Padding = new Thickness(2), Child = grid };
+        // The selected segment is a shape behind the labels that slides across when you pick another.
+        var at = new TranslateTransform();
+        var under = new UniformGrid { Rows = 1, Columns = options.Length };
+        var labels = new UniformGrid { Rows = 1, Columns = options.Length };
         for (int i = 0; i < options.Length; i++)
         {
             int index = i;
+            under.Children.Add(i != selected ? new Border() : new Border
+            {
+                Background = Theme.Dark ? Theme.FillStrong : Theme.Card,
+                CornerRadius = new CornerRadius(7),
+                RenderTransform = at,
+                Effect = Theme.Dark ? null : new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Direction = 270, Opacity = 0.12 },
+            });
             var b = new Button
             {
                 Template = ButtonTemplate(7),
                 Content = T(options[i], 13, Theme.SemiBold, Theme.Text),
                 HorizontalContentAlignment = HorizontalAlignment.Center,
-                Background = i == selected ? (Theme.Dark ? Theme.FillStrong : Theme.Card) : Brushes.Transparent,
+                Background = Brushes.Transparent,
                 Padding = new Thickness(22, 5, 22, 5),
                 FocusVisualStyle = null,
                 Cursor = System.Windows.Input.Cursors.Hand,
-                Effect = i == selected && !Theme.Dark ? new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Direction = 270, Opacity = 0.12 } : null,
             };
-            b.Click += (_, _) => changed(index);
-            grid.Children.Add(b);
+            b.Click += (_, _) => { if (index != selected) changed(index); };
+            labels.Children.Add(b);
         }
-        return outer;
+        int was = Motion.Previous($"segments {string.Join('|', options)}", selected);
+        if (was != selected && Motion.On)
+        {
+            under.Loaded += Slide;
+            void Slide(object s, RoutedEventArgs e)
+            {
+                under.Loaded -= Slide;
+                Motion.Run(at, TranslateTransform.XProperty, (was - selected) * under.ActualWidth / options.Length, 0, 320);
+            }
+        }
+        return new Border
+        {
+            Background = Theme.Fill, CornerRadius = new CornerRadius(9), Padding = new Thickness(2),
+            Child = new Grid { Children = { under, labels } },
+        };
     }
 
-    // A pill that can be picked from a set, for minutes and days.
+    // A button that can be picked from a set, for minutes and days.
     public static Button Chip(string text, bool on, Action onClick)
     {
         var b = new Button
         {
-            Template = ButtonTemplate(999),
+            Template = ButtonTemplate(ButtonRadius),
             Content = T(text, 13, Theme.SemiBold, on ? Theme.AccentText : Theme.Text),
             Background = on ? Theme.Accent : Theme.Fill,
-            Padding = new Thickness(14, 6, 14, 6),
+            Padding = new Thickness(12, 5, 12, 5),
             Margin = new Thickness(0, 0, 8, 8),
             FocusVisualStyle = null,
             Cursor = System.Windows.Input.Cursors.Hand,
@@ -224,7 +266,7 @@ internal static class Ui
         {
             var b = new Button
             {
-                Template = ButtonTemplate(999),
+                Template = ButtonTemplate(ButtonRadius),
                 Content = T(glyph, 16, Theme.SemiBold, Theme.Text).With(t => t.Margin = new Thickness(0, -2, 0, 0)),
                 Background = Theme.Fill,
                 Width = 32,
