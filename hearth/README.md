@@ -4,6 +4,10 @@
 
 Screen time for a Windows PC, like Digital Wellbeing on Android or Screen Time on an iPhone. It counts how long you actually use each app on this computer, shows it by day and week, and can pause an app once its daily time is up. Windows has nothing like this built in for your own use, so I made one.
 
+[![Clips from the Hearth video: the app opening, the week chart, an app's time running out and Downtime](docs/hearth-video-preview.webp)](https://siammohammad10.github.io/Weekend-Projects/hearth/video.html)
+
+**[Watch the video with sound](https://siammohammad10.github.io/Weekend-Projects/hearth/video.html)** (1:12). The app screens are recordings of the real app with sample data; the 3D and the countdown ring were added for the video.
+
 Everything stays on the PC. Nothing is sent anywhere. (Before version 0.7 it was called Windows Screen Time; updating keeps your history.)
 
 > **Status:** a pre-release. It has been installed on a Windows PC, where it opens and counts apps, but most of it hasn't been tried there yet. GitHub's Windows machine builds it, runs the tests, installs and uninstalls it, runs the tracker and draws every page, and the website extension is tested end to end in Chromium (see [What's been checked](#whats-been-checked)). Whether the counts match a full day of use, pausing apps and bedtime grayscale still need trying on a real computer.
@@ -134,7 +138,8 @@ hearth/
 ├── tests/system/               checks the real programs on a desktop: times, midnight, updates, random clicks
 ├── tests/extension/            the extension's end-to-end test in Chromium
 ├── assets/                     the app icon
-├── docs/                       the diagram in this README
+├── video.html                  the page that plays the video
+├── docs/                       the video and the diagram in this README
 └── Directory.Build.props       settings shared by every project
 ```
 
@@ -195,6 +200,8 @@ Do Not Disturb at bedtime isn't planned: Windows has no public way for an app to
 ## Credits
 
 The widget uses the [Windows App SDK](https://github.com/microsoft/WindowsAppSDK). [Inter](https://rsms.me/inter/) by Rasmus Andersson, under the SIL Open Font License (`src/Hearth.App/Fonts/OFL.txt`).
+
+The music in the video is [Lofi Jam](https://freemusicarchive.org/music/John_Bartmann/moody-beats/lofi-jam/) by John Bartmann (CC0). The voice is computer generated, with [Kokoro](https://github.com/hexgrad/kokoro).
 
 ## Author
 
