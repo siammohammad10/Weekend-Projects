@@ -30,13 +30,13 @@ static class FilmFixture
             foreach (int h in weekend ? new[] { 10, 11, 13, 14, 15, 17, 19, 20, 21 } : [8, 9, 10, 11, 13, 14, 15, 16, 19, 20, 21])
             {
                 bool evening = h >= 19;
-                int minutes = week == 0 ? rng.Next(20, 40) : rng.Next(26, 52);
+                int minutes = week == 0 ? rng.Next(24, 45) : rng.Next(26, 52);
                 if (d == 0 && h == nowHour) minutes = Math.Min(minutes, nowMinute);
                 if (d == 0 && h > nowHour) continue;
                 unlocks.Add(start.AddHours(h).AddMinutes(rng.Next(0, 6)));
                 (string Key, double Weight)[] pick = evening
-                    ? [(snake, d == 0 ? 0 : week == 0 ? 1.0 : week == 1 ? 3.2 : 3.6), (chrome, 1.6), (discord, 1.8), (spotify, 1), (word, 0.5)]
-                    : [(code, 4.4), (chrome, 2.6), (word, week == 0 ? 2.4 : 1.7), (kicad, 1.3), (edge, 0.6), (spotify, 0.8), (explorer, 0.25), (discord, 0.5)];
+                    ? [(snake, d == 0 ? 0 : week == 0 ? 0.8 : week == 1 ? 3.2 : 3.6), (chrome, 1.6), (discord, 1.8), (spotify, 1), (word, 0.5)]
+                    : [(code, week == 0 ? 5.6 : 4.4), (chrome, 2.6), (word, week == 0 ? 4.2 : 1.7), (kicad, 1.3), (edge, 0.6), (spotify, 0.8), (explorer, 0.25), (discord, 0.5)];
                 double all = pick.Sum(p => p.Weight);
                 int m = 0;
                 // Today's time in the game is fixed, so the timer shows a few minutes left.

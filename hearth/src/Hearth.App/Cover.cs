@@ -159,12 +159,12 @@ internal sealed class CoverWindow : Window
         FontFamily = Theme.Font;
         UseLayoutRounding = true;
         var card = View(cover, target, app, why.Reason, cover.Explain(app.Name, why));
-        var fix = Environment.GetEnvironmentVariable("HEARTH_COVER_TRY");
-        Content = fix is "a" or "ab" ? new Grid { Background = Theme.Window, Children = { card } } : card;
+        Content = card;
         if (double.TryParse(Environment.GetEnvironmentVariable("HEARTH_FILM_SCALE"), System.Globalization.CultureInfo.InvariantCulture, out var zoom))
         {
             Motion.Force = true;
-            ((FrameworkElement)card).LayoutTransform = new ScaleTransform(zoom, zoom);
+            ((FrameworkElement)card).RenderTransformOrigin = new Point(0.5, 0.5);
+            ((FrameworkElement)card).RenderTransform = new ScaleTransform(zoom, zoom);
         }
         KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) cover.Minimize(); };
         Closing += (_, e) => { if (!_finished) { e.Cancel = true; cover.Minimize(); } };
@@ -176,11 +176,7 @@ internal sealed class CoverWindow : Window
         CoverNative.Move(Handle, _at);
         Show();
         CoverNative.Move(Handle, _at);
-        if (Motion.On)
-        {
-            if (fix == "c") { card.Opacity = 0; ContentRendered += (_, _) => Motion.Run((FrameworkElement)card, OpacityProperty, 0, 1, 260); }
-            else Motion.Run((FrameworkElement)card, OpacityProperty, 0, 1, 260);
-        }
+        if (Motion.On) Motion.Run((FrameworkElement)card, OpacityProperty, 0, 1, 260);
     }
 
     public void Follow(bool inFront)

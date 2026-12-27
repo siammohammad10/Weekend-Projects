@@ -187,11 +187,11 @@ internal static class Film
     public static int Desk(string file, string snake)
     {
         const int Sw = 1920, Sh = 1030;
-        var game = Process.Start(new ProcessStartInfo(snake, "40 40 1180 950") { UseShellExecute = false })!;
+        var game = Process.Start(new ProcessStartInfo(snake, "30 24 1160 950") { UseShellExecute = false })!;
         var pad = Process.Start("notepad.exe");
         for (int i = 0; i < 100 && pad.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(100); pad.Refresh(); }
         for (int i = 0; i < 100 && game.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(100); game.Refresh(); }
-        MoveWindow(pad.MainWindowHandle, 1250, 40, 620, 950, true);
+        MoveWindow(pad.MainWindowHandle, 1214, 24, 600, 950, true);
         Activate(pad.MainWindowHandle);
         Thread.Sleep(800);
         // Bigger text, the way Ctrl and + does it.
