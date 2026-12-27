@@ -124,52 +124,6 @@ internal static partial class Native
         DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, 4);
     }
 
-    // ---------- closing or hiding a paused app ----------
-
-    delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr param);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
-    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
-
-    static List<IntPtr> TopWindowsOf(HashSet<uint> pids)
-    {
-        var list = new List<IntPtr>();
-        EnumWindows((h, _) =>
-        {
-            GetWindowThreadProcessId(h, out var pid);
-            if (pids.Contains(pid) && IsWindowVisible(h) && GetWindow(h, 4 /* GW_OWNER */) == IntPtr.Zero) list.Add(h);
-            return true;
-        }, IntPtr.Zero);
-        return list;
-    }
-
-    // Every running process of the same program, so all of its windows are handled together.
-    static HashSet<uint> SameProgram(uint pid)
-    {
-        var pids = new HashSet<uint> { pid };
-        try
-        {
-            using var p = Process.GetProcessById((int)pid);
-            foreach (var other in Process.GetProcessesByName(p.ProcessName)) { pids.Add((uint)other.Id); other.Dispose(); }
-        }
-        catch (Exception) { }
-        return pids;
-    }
-
-    // Asks the app to close, the same way clicking its X does, so it can save its work.
-    public static void CloseApp(uint pid)
-    {
-        foreach (var h in TopWindowsOf(SameProgram(pid))) PostMessage(h, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
-    }
-
-    public static void MinimizeApp(uint pid)
-    {
-        foreach (var h in TopWindowsOf(SameProgram(pid))) ShowWindow(h, 6 /* SW_MINIMIZE */);
-    }
-
     // ---------- the .msix package ----------
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]

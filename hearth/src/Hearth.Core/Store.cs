@@ -103,6 +103,18 @@ public sealed class Store : IDisposable
             _db.Execute("CREATE TABLE IF NOT EXISTS browser_state (browser TEXT PRIMARY KEY, site TEXT, at INTEGER NOT NULL)");
             _db.Execute("PRAGMA user_version = 5");
         }
+        if (version < 6)
+        {
+            _db.Transaction(() =>
+            {
+                // The tracker and the dashboard may both open an older file at the same moment.
+                if (_db.Scalar("SELECT COUNT(*) FROM pragma_table_info('timers') WHERE name = 'ignore_until'") == 0)
+                    _db.Execute("ALTER TABLE timers ADD COLUMN ignore_until INTEGER");
+                // Time on websites, by the browser they were open in, so a timer on Chrome includes them.
+                _db.Execute("CREATE TABLE IF NOT EXISTS browser_sites (minute INTEGER NOT NULL, app INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (minute, app)) WITHOUT ROWID");
+                _db.Execute("PRAGMA user_version = 6");
+            });
+        }
     }
 
     // ---------- notifications ----------
@@ -173,8 +185,28 @@ public sealed class Store : IDisposable
             _appsByKey[key] = row;
             return App(key, name);
         }
+        if (MovedByUpdate(key) is { } old)
+        {
+            _db.Execute("UPDATE apps SET key = ? WHERE id = ?", key, old.Id);
+            _appsByKey.Remove(old.Key);
+            KeysChanged++;
+            return App(key, name);
+        }
         _db.Execute("INSERT INTO apps (key, name, category) VALUES (?, ?, NULL)", key, string.IsNullOrWhiteSpace(name) ? Apps.FileStem(key) : name);
         return App(key, name);
+    }
+
+    // Goes up when an app's key changed, so the tracker reads its timers again.
+    public int KeysChanged { get; private set; }
+
+    // Some apps (Discord, Slack) install each update into a new folder, "app-1.0.9" and then "app-1.0.10".
+    // It's still the same app, so its history and timer move along once the old program is gone.
+    AppRow? MovedByUpdate(string key)
+    {
+        var plain = Apps.WithoutVersion(key);
+        if (plain == key) return null;
+        return AllApps().FirstOrDefault(a => a.Key != key && !File.Exists(a.Key)
+            && string.Equals(Apps.WithoutVersion(a.Key), plain, StringComparison.OrdinalIgnoreCase));
     }
 
     static AppRow ToApp(Db.Row r) =>
@@ -217,6 +249,18 @@ public sealed class Store : IDisposable
         });
     }
 
+    // Time spent on websites, credited to the browser as well. It only counts towards the browser's timer.
+    public void RecordSitesInBrowser(IReadOnlyCollection<MinuteUsage> usage)
+    {
+        if (usage.Count == 0) return;
+        _db.Transaction(() =>
+        {
+            foreach (var u in usage)
+                _db.Execute("INSERT INTO browser_sites (minute, app, seconds) VALUES (?, ?, ?) ON CONFLICT (minute, app) DO UPDATE SET seconds = MIN(60, seconds + excluded.seconds)",
+                    u.MinuteUtc, App(u.AppKey, u.AppName).Id, Math.Min(60, u.Seconds));
+        });
+    }
+
     // ---------- days and time zones ----------
 
     public DateTime ToLocal(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, _tz).DateTime;
@@ -231,12 +275,14 @@ public sealed class Store : IDisposable
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, _tz), TimeSpan.Zero);
     }
 
+    // What a timer goes by: the app's own time and, for a browser, the websites open in it.
     public long UsedSeconds(string appKey, DateOnly day)
     {
         var app = FindApp(appKey);
         if (app is null) return 0;
         long from = StartOf(day).ToUnixTimeSeconds() / 60, to = StartOf(day.AddDays(1)).ToUnixTimeSeconds() / 60;
-        return _db.Scalar("SELECT SUM(seconds) FROM usage WHERE app = ? AND minute >= ? AND minute < ?", app.Id, from, to);
+        return _db.Scalar("SELECT SUM(seconds) FROM usage WHERE app = ? AND minute >= ? AND minute < ?", app.Id, from, to)
+            + _db.Scalar("SELECT SUM(seconds) FROM browser_sites WHERE app = ? AND minute >= ? AND minute < ?", app.Id, from, to);
     }
 
     public long TotalSeconds(DateOnly day)
@@ -339,13 +385,17 @@ public sealed class Store : IDisposable
     // ---------- settings ----------
 
     public List<AppTimer> Timers() =>
-        _db.Query("SELECT a.key, t.minutes FROM timers t JOIN apps a ON a.id = t.app").Select(r => new AppTimer(r.Text(0), r.Int(1))).ToList();
+        _db.Query("SELECT a.key, t.minutes, t.ignore_until FROM timers t JOIN apps a ON a.id = t.app")
+            .Select(r => new AppTimer(r.Text(0), r.Int(1), r.IsNull(2) ? null : DateTimeOffset.FromUnixTimeSeconds(r.Long(2)))).ToList();
+
+    public void IgnoreTimer(string appKey, DateTimeOffset until) =>
+        _db.Execute("UPDATE timers SET ignore_until = ? WHERE app = ?", until.ToUnixTimeSeconds(), App(appKey).Id);
 
     public void SetTimer(string appKey, int? minutes)
     {
         var app = App(appKey);
         if (minutes is null or <= 0) _db.Execute("DELETE FROM timers WHERE app = ?", app.Id);
-        else _db.Execute("INSERT INTO timers (app, minutes) VALUES (?, ?) ON CONFLICT (app) DO UPDATE SET minutes = excluded.minutes", app.Id, minutes.Value);
+        else _db.Execute("INSERT INTO timers (app, minutes) VALUES (?, ?) ON CONFLICT (app) DO UPDATE SET minutes = excluded.minutes, ignore_until = NULL", app.Id, minutes.Value);
     }
 
     public string? Setting(string key)
@@ -418,6 +468,7 @@ public sealed class Store : IDisposable
         _db.Transaction(() =>
         {
             _db.Execute("DELETE FROM usage");
+            _db.Execute("DELETE FROM browser_sites");
             _db.Execute("DELETE FROM unlocks");
             _db.Execute("DELETE FROM notifications");
         });

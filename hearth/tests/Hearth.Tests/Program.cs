@@ -1,6 +1,7 @@
 using Hearth.Core;
 
 if (args.Length == 2 && args[0] == "--fixture") return Fixture.Write(args[1]);
+if (args.Length == 5 && args[0] == "--timer") return Fixture.Timer(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]));
 // The browser extension test starts this program as its native host, the way Chrome starts the tracker on Windows.
 if (args.Length > 0 && args[0].StartsWith("chrome-extension://", StringComparison.Ordinal))
 {
@@ -485,6 +486,55 @@ Test("updating from 0.5 brings back the browser table", () =>
     {
         store.SetBrowserState("chrome", "youtube.com", t0);
         Eq("youtube.com", store.BrowserSite("chrome", t0, TimeSpan.FromSeconds(6)), "works again");
+    }
+    File.Delete(path);
+});
+
+Test("ignoring a limit lasts as long as it says", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        const string key = @"C:\Apps\discord.exe";
+        store.SetTimer(key, 30);
+        store.IgnoreTimer(key, t0.AddMinutes(1));
+        var timer = store.Timers().Single();
+        Eq(PauseReason.None, Pausing.Check(key, 1800, timer, FocusSettings.Default, t0), "one more minute");
+        Eq(60.0, Pausing.SecondsLeft(1800, timer, t0), "a minute left");
+        Eq(PauseReason.Timer, Pausing.Check(key, 1860, timer, FocusSettings.Default, t0.AddMinutes(1)), "then paused again");
+        store.SetTimer(key, 20);
+        Eq(PauseReason.Timer, Pausing.Check(key, 1860, store.Timers().Single(), FocusSettings.Default, t0), "changing the timer ends it");
+    }
+    File.Delete(path);
+});
+
+Test("a browser's timer includes the websites open in it", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        long minute = t0.ToUnixTimeSeconds() / 60;
+        var day = DateOnly.FromDateTime(store.ToLocal(t0));
+        store.Record([new MinuteUsage(minute, "chrome.exe", "Google Chrome", 20), new MinuteUsage(minute, "site:youtube.com", "youtube.com", 40)], []);
+        store.RecordSitesInBrowser([new MinuteUsage(minute, "chrome.exe", "Google Chrome", 40)]);
+        Eq(60L, store.UsedSeconds("chrome.exe", day), "for the timer");
+        Eq(40L, store.UsedSeconds("site:youtube.com", day), "the site alone");
+        Eq(60L, store.Day(day).TotalSeconds, "not counted twice in the day");
+    }
+    File.Delete(path);
+});
+
+Test("a timer follows an app that updates into a new folder", () =>
+{
+    var path = TempDb();
+    using (var store = new Store(path, chicago))
+    {
+        store.SetTimer(@"C:\Local\Discord\app-1.0.9\Discord.exe", 30);
+        store.App(@"C:\Local\Discord\app-1.0.10\Discord.exe", "Discord");
+        Eq(@"C:\Local\Discord\app-1.0.10\Discord.exe", store.Timers().Single().AppKey, "moved");
+        Eq(1, store.KeysChanged, "the tracker is told");
+        store.App(@"C:\Local\slack\app-1.0.10\slack.exe", "Slack");
+        Eq(2, store.AllApps().Count, "another app stays separate");
     }
     File.Delete(path);
 });

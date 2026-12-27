@@ -91,16 +91,12 @@ internal static class Program
 
     static int Paused(string dbPath, string[] rest)
     {
-        if (rest.Length < 5) return 2;
+        if (rest.Length < 2) return 2;
         Theme.Load();
-        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         Theme.Apply(app);
         using var store = new Store(dbPath);
-        uint.TryParse(rest[3], out uint pid);
-        int.TryParse(rest[4], out int minutes);
-        var w = new PausedWindow(store, rest[0], rest[1], rest[2], pid, minutes);
-        app.MainWindow = w;
-        w.Show();
+        _ = new Cover(app, store, rest[0], rest[1]);
         return app.Run();
     }
 
@@ -111,10 +107,8 @@ internal static class Program
         var main = new MainWindow(store, dbPath);
         if (page == "paused")
         {
-            var p = new PausedWindow(store, "C:\\Program Files\\Discord\\Discord.exe", "Discord", "timer", 0, 45);
-            var overlay = (FrameworkElement)p.Content;
-            p.Content = null;
-            return Draw(overlay, path, width, height, Theme.Dark ? Theme.B("#2A2A2E") : Theme.B("#7A7F88"));
+            var discord = new AppRow(0, "C:\\Program Files\\Discord\\Discord.exe", "Discord", Category.Social);
+            return Draw((FrameworkElement)CoverWindow.View(null, IntPtr.Zero, discord, PauseReason.Timer), path, width, height, Theme.Window);
         }
         if (page is not null) main.ShowPage(page);
         if (date is not null) main.ShowDay(DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture));

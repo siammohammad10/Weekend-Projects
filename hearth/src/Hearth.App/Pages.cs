@@ -248,8 +248,10 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
             if (app is null) continue;
             long used = Store.UsedSeconds(t.AppKey, today);
             long remaining = t.MinutesPerDay * 60L - used;
-            var status = remaining > 0 ? $"{Format.Duration(remaining)} left today" : "Paused for the rest of today";
-            list.Children.Add(RowButton(AppRow(app, $"{Format.Minutes(t.MinutesPerDay)} a day", status, remaining <= 0), () => { _editing = t.AppKey; Main.Refresh(Change.Body); }, string.Equals(_editing, t.AppKey, StringComparison.OrdinalIgnoreCase)));
+            var status = t.IsIgnored(DateTimeOffset.UtcNow) && remaining <= 0
+                ? t.IgnoreUntil >= Store.StartOf(today.AddDays(1)) ? "Limit ignored for today" : $"Limit ignored until {Store.ToLocal(t.IgnoreUntil!.Value).ToString("t", CultureInfo.CurrentCulture)}"
+                : remaining > 0 ? $"{Format.Duration(remaining)} left today" : "Paused for the rest of today";
+            list.Children.Add(RowButton(AppRow(app, $"{Format.Minutes(t.MinutesPerDay)} a day", status, remaining <= 0 && !t.IsIgnored(DateTimeOffset.UtcNow)), () => { _editing = t.AppKey; Main.Refresh(Change.Body); }, string.Equals(_editing, t.AppKey, StringComparison.OrdinalIgnoreCase)));
         }
         left.Children.Add(Card(list, 8));
         Body = new Columns(left, right) { RightFirst = _editing is not null, Margin = new Thickness(0, 22, 0, 0) };
@@ -299,8 +301,8 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
         var chips = new WrapPanel { Margin = new Thickness(0, 14, 0, 4) };
         foreach (var m in Presets) chips.Children.Add(Chip(Format.Minutes(m), _draftMinutes == m, () => { _draftMinutes = m; Main.Refresh(); }));
         var stepper = Stepper(Format.Minutes(_draftMinutes),
-            () => { _draftMinutes = Math.Max(5, _draftMinutes - 5); Main.Refresh(); },
-            () => { _draftMinutes = Math.Min(23 * 60, _draftMinutes + 5); Main.Refresh(); }, "limit");
+            () => { _draftMinutes = _draftMinutes <= 5 ? Math.Max(1, _draftMinutes - 1) : Math.Max(5, _draftMinutes - 5); Main.Refresh(); },
+            () => { _draftMinutes = _draftMinutes < 5 ? _draftMinutes + 1 : Math.Min(23 * 60, _draftMinutes + 5); Main.Refresh(); }, "limit");
         var buttons = Stack(Orientation.Horizontal,
             Btn(existing is null ? "Add timer" : "Save", () =>
             {

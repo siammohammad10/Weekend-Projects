@@ -4,6 +4,22 @@ using Hearth.Core;
 // the README's screenshots come from a real PC.
 static class Fixture
 {
+    // A timer with some of today's minutes already used, for testing the paused screen on a real window.
+    public static int Timer(string path, string appKey, int minutes, int usedSeconds)
+    {
+        using var store = new Store(path);
+        store.SetTimer(appKey, minutes);
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60, first = store.StartOf(store.Today()).ToUnixTimeSeconds() / 60;
+        var rows = new List<MinuteUsage>();
+        for (long m = now - 1; usedSeconds > 0 && m >= first; m--)
+        {
+            rows.Add(new MinuteUsage(m, appKey, Apps.FileStem(appKey), Math.Min(60, usedSeconds)));
+            usedSeconds -= 60;
+        }
+        store.Record(rows, []);
+        return usedSeconds > 0 ? 3 : 0;
+    }
+
     public static int Write(string path)
     {
         if (File.Exists(path)) File.Delete(path);

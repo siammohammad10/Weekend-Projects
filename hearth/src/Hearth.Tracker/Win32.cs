@@ -143,7 +143,7 @@ internal static unsafe partial class Win32
 
     // ---------- tray icon ----------
     public const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4;
-    public const uint NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4, NIF_SHOWTIP = 0x80;
+    public const uint NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4, NIF_INFO = 0x10, NIF_SHOWTIP = 0x80;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct NOTIFYICONDATAW

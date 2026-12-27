@@ -17,6 +17,11 @@ internal static unsafe class Foreground
     public static ForegroundApp? Current(out IntPtr hwnd)
     {
         hwnd = GetForegroundWindow();
+        return ForWindow(hwnd);
+    }
+
+    public static ForegroundApp? ForWindow(IntPtr hwnd)
+    {
         if (hwnd == IntPtr.Zero) return null;
         var cls = ClassName(hwnd);
         // The desktop and the taskbar aren't apps.

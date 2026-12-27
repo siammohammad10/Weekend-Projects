@@ -49,6 +49,15 @@ internal sealed unsafe class Tray(IntPtr hwnd, uint callbackMessage)
         Shell_NotifyIconW(NIM_MODIFY, ref d);
     }
 
+    // A normal Windows notification, bottom right.
+    public void Notify(string title, string text)
+    {
+        var d = Data(NIF_INFO);
+        for (int i = 0; i < Math.Min(title.Length, 63); i++) d.szInfoTitle[i] = title[i];
+        for (int i = 0; i < Math.Min(text.Length, 255); i++) d.szInfo[i] = text[i];
+        Shell_NotifyIconW(NIM_MODIFY, ref d);
+    }
+
     public void Remove()
     {
         var d = Data(0);

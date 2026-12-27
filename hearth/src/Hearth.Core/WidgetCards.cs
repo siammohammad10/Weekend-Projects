@@ -38,7 +38,7 @@ public static class WidgetCards
             foreach (var t in store.Timers())
             {
                 long left = t.MinutesPerDay * 60L - store.UsedSeconds(t.AppKey, today);
-                if (left > 15 * 60) continue;
+                if (left > 15 * 60 || t.IsIgnored(DateTimeOffset.UtcNow)) continue;
                 var name = store.FindApp(t.AppKey)?.Name ?? Sites.Name(t.AppKey);
                 timers.Add((JsonNode)new JsonObject { ["text"] = left <= 0 ? $"{name} is paused for today" : $"{name}: {Format.Duration(left)} left" });
             }

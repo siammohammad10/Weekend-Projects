@@ -121,6 +121,9 @@ jobs:
           Get-Content renders/tour/tour.txt
           if ($p.ExitCode -ne 0) { throw "The tour failed with code $($p.ExitCode)" }
 
+      - name: Pause a real app and check the cover
+        run: ./tests/cover/cover.ps1
+
       - name: Measure the dashboard's memory
         run: |
           $fx = Join-Path $env:RUNNER_TEMP 'fixture.db'
@@ -133,8 +136,9 @@ jobs:
           Get-Process -Name 'Hearth.Tracker' -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - name: Print the drawings for review
+        if: always()
         run: |
-          foreach ($f in Get-ChildItem renders/*.png, renders/tour/*.png) {
+          foreach ($f in Get-ChildItem renders/*.png, renders/tour/*.png, renders/cover/*.png) {
             "BEGIN-RENDER $($f.Name)"
             $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
             for ($i = 0; $i -lt $b64.Length; $i += 2000) { $b64.Substring($i, [Math]::Min(2000, $b64.Length - $i)) }

@@ -110,6 +110,15 @@ public static class Apps
         return s;
     }
 
+    // "C:\...\Discord\app-1.0.9\Discord.exe" -> "C:\...\Discord\app-*\Discord.exe"
+    public static string WithoutVersion(string appKey)
+    {
+        var parts = appKey.Split('\\');
+        for (int i = 1; i < parts.Length - 1; i++)
+            if (parts[i].StartsWith("app-", StringComparison.OrdinalIgnoreCase) && parts[i].Length > 4 && char.IsAsciiDigit(parts[i][4])) parts[i] = "app-*";
+        return string.Join('\\', parts);
+    }
+
     // Some programs describe themselves as "SnippingTool.exe". Show that without the ending.
     public static string DisplayName(string name)
     {

@@ -18,6 +18,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>Hearth</AssemblyName>
     <RootNamespace>Hearth.App</RootNamespace>
+    <ApplicationManifest>..\app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -30,6 +31,11 @@
   <ItemGroup>
     <Resource Include="Fonts\*.ttf" />
     <Resource Include="..\..\assets\icon.png" Link="icon.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The tracker's way of telling which app a window belongs to, so both always agree. -->
+    <Compile Include="..\Hearth.Tracker\Foreground.cs" Link="Shared\Foreground.cs" />
+    <Compile Include="..\Hearth.Tracker\Win32.cs" Link="Shared\Win32.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Hearth.Core\Hearth.Core.csproj" />

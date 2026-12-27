@@ -15,7 +15,7 @@ Everything stays on the PC. Nothing is sent anywhere. (Before version 0.7 it was
 | **Screen time** | Today's total, an hour-by-hour chart colored by category, and how it compares with your daily average. A week view with a bar per day and the average line. |
 | **Most used** | Every app with its icon, category and time, biggest first. |
 | **Unlocks** | How many times you came back to the PC: unlocking it, waking it, or the screen turning back on. |
-| **App timers** | A daily limit for any app. When it runs out, the app is paused until midnight, like Android. |
+| **App timers** | A daily limit for any app. Five minutes before it runs out you get a notification; then the app's window is covered until midnight, with **Ignore limit** if you need more time, like Screen Time on a Mac. |
 | **Websites** | With the Chrome and Edge extension, sites count separately from the browser, and they can have timers too. |
 | **Bedtime** | On a schedule, the whole screen turns gray. |
 | **Focus mode** | Pick your distracting apps; while Focus mode is on, they're paused. Take a 5, 15 or 30 minute break whenever you need one. |
@@ -75,7 +75,7 @@ Settings then says "Counting websites in Chrome". When a site's timer runs out, 
 ## Using it
 
 - **Activity:** switch between **Day** and **Week** at the top, and use the arrows to look at earlier days. Hover over a bar to see that hour's breakdown. Click an app in Most used to give it a timer.
-- **App timers:** pick an app or website you've used this week under **Add a timer**, choose a limit, and save. When the time is up, a "paused" screen covers the app. **Close** asks the app to close (so it can save your work), and **OK** minimizes it. Opening it again brings the paused screen back until midnight.
+- **App timers:** pick an app or website you've used this week under **Add a timer**, choose a limit, and save. When the time is up, a "Time limit" cover sits on that app's window and moves with it, and everything else on the screen keeps working. **OK** minimizes the app, and **Close** asks it to close (so it can save your work). **Ignore limit** gives you one more minute, 15 minutes, or the rest of the day. Opening the app again brings the cover back until midnight. A timer on Chrome or Edge includes the websites open in it. Sound isn't muted, so close or pause a video yourself.
 - **Bedtime:** turn it on and set the start, end and days. The screen goes gray from the start time and comes back in the morning, or as soon as you turn bedtime off or quit the tracker.
 - **Focus mode:** switch on the apps that distract you, then **Turn on now**.
 - **Widget:** in the package version, add it from the Widgets board (Win + W). Small shows today's total; medium adds your top three apps; large adds unlocks and any timer with less than 15 minutes left. Clicking it opens the dashboard.
@@ -92,7 +92,7 @@ Windows itself, File Explorer, Task Manager, Settings and this app are never pau
 There are two programs:
 
 - **Hearth.Tracker.exe** runs all the time in the tray. Once a second it asks Windows which window is in front and which program owns it (for Store apps, it finds the real app inside ApplicationFrameHost), how long since the last input, and whether a program is keeping the display on. Windows tells it when the PC locks or unlocks and when the screen turns off or on. It adds the seconds up per app per minute and saves them to the database about every 30 seconds. It's written in C# and compiled ahead of time with Native AOT, with no packages, so it starts instantly and stays small.
-- **Hearth.exe** is the dashboard, written in WPF with the Inter typeface. It reads the same database and saves your timers and settings there. The tracker notices the change within a few seconds. The tracker also starts this program, briefly, to show the "paused" screen.
+- **Hearth.exe** is the dashboard, written in WPF with the Inter typeface. It reads the same database and saves your timers and settings there. The tracker notices the change within a few seconds. The tracker also starts this program about 12 seconds before an app's time is up, to cover that app's windows. That copy uses about 31 MB, closes two minutes after the app is out of sight, and isn't running at all when nothing is paused.
 
 Websites come from the extension in `extension/`. Chrome and Edge start `Hearth.Tracker.exe` as its [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) host, and the extension sends it the active tab's site every two seconds. That copy of the tracker saves it and answers with the sites that are paused right now. The running tracker, when Chrome or Edge is in front, counts the reported site instead of the browser. The tracker registers the host for both browsers each time it starts. Once `extension/store.json` has the extension's store IDs, the tracker and the installer also add each browser's "external extension" entry, which points the browser at the store listing; the browser then asks once before turning it on.
 
@@ -127,6 +127,7 @@ hearth/
 ├── installer/                  the Inno Setup script for Setup.exe
 ├── packaging/                  the .msix manifest, its icons, and the scripts that build and install it
 ├── tests/Hearth.Tests/     tests for the core, plus made-up data for drawing the pages in CI
+├── tests/cover/                runs a real timer against Notepad and checks the cover
 ├── tests/extension/            the extension's end-to-end test in Chromium
 ├── assets/                     the app icon
 ├── docs/                       the diagram in this README
@@ -166,14 +167,15 @@ The [GitHub workflow](../.github/workflows/hearth.yml) does all of this on every
 
 Checked on GitHub's Windows machine, on every change:
 
-- 33 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
+- 36 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
 - The tracker builds with Native AOT (1.7 MB), runs, creates its database, registers the browser host, answers a message the way Chrome sends it, and quits when asked.
 - The dashboard draws every page, in light and dark, in a small window and a 1920-wide one. The real window is also clicked through, including faster than the pages can move, to check that every transition finishes.
+- A timer on a real Notepad window: the cover comes up when the time is up, sits exactly on the window, follows it when it moves, takes the keyboard, and lets another app sit on top. OK, Close, Ignore limit and One more minute do what they say, and opening Notepad again covers it at once.
 - Setup.exe installs without an administrator prompt, starts the tracker and sets it to start with Windows; the uninstaller removes the app and the startup entry.
 - The package installs with the Windows App SDK runtime, Windows starts its widget provider through COM, and the packaged tracker answers through its alias the way Chrome would start it. Then it's removed.
 - In Chromium on Linux, with the real extension and the same host code: the active site reaches the database, a used-up timer covers the tab (and new tabs on that site), removing the timer brings the site back, Focus mode covers it, and a break lets it through.
 
-Not checked yet, because it needs a real desktop with a person using it: that the counts match a full day of real use, the tray icon and menu, the paused screen appearing over a real app, closing and minimizing apps from it, bedtime grayscale, starting with Windows after a restart, the extension in real Chrome and Edge on Windows, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
+Not checked yet, because it needs a real desktop with a person using it: that the counts match a full day of real use, the tray icon and menu, the cover over Store apps, games and more than one display, bedtime grayscale, starting with Windows after a restart, the extension in real Chrome and Edge on Windows, the widget on the Widgets board (GitHub's Windows machine is Windows Server, which has no Widgets board), and notification counting.
 
 ## What's next
 

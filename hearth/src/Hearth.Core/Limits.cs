@@ -41,7 +41,11 @@ public sealed record TimeWindow(TimeOnly Start, TimeOnly End, Days Days)
     }
 }
 
-public sealed record AppTimer(string AppKey, int MinutesPerDay);
+// "Ignore limit" on the paused screen sets IgnoreUntil: a minute, 15 minutes, or until midnight.
+public sealed record AppTimer(string AppKey, int MinutesPerDay, DateTimeOffset? IgnoreUntil = null)
+{
+    public bool IsIgnored(DateTimeOffset now) => IgnoreUntil is { } until && now < until;
+}
 
 public sealed record BedtimeSettings(bool Enabled, TimeWindow Window, bool Grayscale)
 {
@@ -68,8 +72,15 @@ public static class Pausing
     {
         if (appKey is null || Apps.AlwaysAllowed(appKey)) return PauseReason.None;
         if (focus.IsActive(now) && focus.Apps.Contains(appKey)) return PauseReason.Focus;
-        if (timer is { MinutesPerDay: > 0 } && usedTodaySeconds >= timer.MinutesPerDay * 60L) return PauseReason.Timer;
+        if (timer is { MinutesPerDay: > 0 } && usedTodaySeconds >= timer.MinutesPerDay * 60L && !timer.IsIgnored(now)) return PauseReason.Timer;
         return PauseReason.None;
+    }
+
+    // How long until the timer pauses the app, if it stays in use.
+    public static double SecondsLeft(long usedTodaySeconds, AppTimer timer, DateTimeOffset now)
+    {
+        double limit = Math.Max(0, timer.MinutesPerDay * 60L - usedTodaySeconds);
+        return timer.IsIgnored(now) ? Math.Max(limit, (timer.IgnoreUntil!.Value - now).TotalSeconds) : limit;
     }
 
     // Like Digital Wellbeing, a timer that has run out stays paused until midnight.

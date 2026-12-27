@@ -118,6 +118,7 @@ internal static class Ui
             FocusVisualStyle = null,
             HorizontalAlignment = HorizontalAlignment.Left,
         };
+        System.Windows.Automation.AutomationProperties.SetName(b, text);
         b.Click += (_, _) => onClick();
         return b;
     }

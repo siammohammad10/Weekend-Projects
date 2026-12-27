@@ -9,7 +9,7 @@ namespace Hearth.Tracker;
 // The part that always runs: a tray icon and a hidden window that wakes once a second, looks at
 // which app is in front, and saves what it counted about every 30 seconds. It has no visible window
 // of its own, so it stays small. The dashboard (Hearth.exe) is a separate program that only runs
-// while it's open, or briefly to show the "App paused" screen.
+// while it's open, or to cover an app whose time is up.
 internal static unsafe class Program
 {
     const uint TrayMessage = WM_APP + 1;
@@ -22,6 +22,8 @@ internal static unsafe class Program
     static uint _taskbarCreated;
     static Store _store = null!;
     static readonly UsageCounter Counter = new();
+    // Time on websites, counted a second time for the browser they're open in. Only its timer uses this.
+    static readonly UsageCounter InBrowser = new();
     static Tray _tray = null!;
 
     static bool _locked, _displayOn = true;
@@ -34,9 +36,11 @@ internal static unsafe class Program
     static BedtimeSettings _bedtime = BedtimeSettings.Default;
     static readonly Grayscale Gray = new();
 
-    static Process? _pausedScreen;
-    static string? _pausedFor;
-    static long _pausedShownAt;
+    // The programs covering paused apps, one for each app.
+    static readonly Dictionary<string, (Process Process, long At)> Covers = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, DateOnly> Warned = new(StringComparer.OrdinalIgnoreCase);
+    static string _dbPath = "";
+    static int _keysChanged;
 
     static long _exitAfter = -1, _startedAt;
     static bool _packaged;
@@ -75,6 +79,7 @@ internal static unsafe class Program
         CreateMutexW(IntPtr.Zero, true, @"Local\Hearth.Tracker");
         if (Marshal.GetLastPInvokeError() == 183 /* ERROR_ALREADY_EXISTS */) return 0;
 
+        _dbPath = dbPath;
         _store = new Store(dbPath);
         _today = _store.Today();
         _startedAt = Environment.TickCount64;
@@ -170,6 +175,9 @@ internal static unsafe class Program
     {
         var now = DateTimeOffset.UtcNow;
         var app = Foreground.Current(out var hwnd);
+        // Looking at a paused screen isn't time in any app.
+        if (app is not null && Covers.Values.Any(c => c.Process.Id == app.Pid && !c.Process.HasExited)) app = null;
+        var program = app;
         // In Chrome or Edge, the extension says which site is in the active tab; count the site instead.
         if (app is not null && BrowserOf(app.Path) is { } browser && _store.BrowserSite(browser, now, TimeSpan.FromSeconds(6)) is { } site)
             app = app with { Key = Sites.Key(site), Name = site };
@@ -177,15 +185,17 @@ internal static unsafe class Program
         uint idleMs = GetLastInputInfo(ref input) ? unchecked(GetTickCount() - input.dwTime) : 0;
         CallNtPowerInformation(16 /* SystemExecutionState */, IntPtr.Zero, 0, out uint state, 4);
 
-        Counter.Add(new Sample(now, app?.Key, app?.Name, _locked, _displayOn, TimeSpan.FromMilliseconds(idleMs),
-            Foreground.IsFullscreen(hwnd), (state & 0x2 /* ES_DISPLAY_REQUIRED */) != 0));
+        var sample = new Sample(now, app?.Key, app?.Name, _locked, _displayOn, TimeSpan.FromMilliseconds(idleMs),
+            Foreground.IsFullscreen(hwnd), (state & 0x2 /* ES_DISPLAY_REQUIRED */) != 0);
+        Counter.Add(sample);
+        InBrowser.Add(app is not null && Sites.IsSite(app.Key) ? sample with { AppKey = program!.Key, AppName = program.Name } : sample with { AppKey = null, AppName = null });
 
         long tick = Environment.TickCount64;
         if (_store.Today() != _today) { Save(); _today = _store.Today(); SavedToday.Clear(); }
         if (tick - _lastSave >= 30_000) Save();
-        if (tick - _lastSettingsCheck >= 3_000) { _lastSettingsCheck = tick; ReloadSettings(); }
+        if (tick - _lastSettingsCheck >= 900) { _lastSettingsCheck = tick; ReloadSettings(); }
 
-        CheckPaused(app, now);
+        CheckPaused(program, now);
 #if WINDOWS10_0_19041_0_OR_GREATER
         if (_packaged && tick - _lastNotificationPoll >= 10_000)
         {
@@ -212,10 +222,14 @@ internal static unsafe class Program
         _lastSave = Environment.TickCount64;
         var usage = Counter.TakeUsage();
         var unlocks = Counter.TakeUnlocks();
-        try { _store.Record(usage, unlocks); }
+        var sites = InBrowser.TakeUsage();
+        InBrowser.TakeUnlocks();
+        try { _store.Record(usage, unlocks); _store.RecordSitesInBrowser(sites); }
         catch (Exception e) { Log(e); return; }
+        if (_store.KeysChanged != _keysChanged) { _keysChanged = _store.KeysChanged; _dataVersion = -1; }
         // What was just saved is no longer pending, so read the totals again from the file next time.
         foreach (var u in usage) SavedToday.Remove(u.AppKey);
+        foreach (var u in sites) SavedToday.Remove(u.AppKey);
         _todayCacheAt = -1;
     }
 
@@ -226,7 +240,7 @@ internal static unsafe class Program
             saved = _store.UsedSeconds(key, _today);
             SavedToday[key] = saved;
         }
-        return saved + (long)Counter.Pending(key);
+        return saved + (long)(Counter.Pending(key) + InBrowser.Pending(key));
     }
 
     static long _todayCache, _todayCacheAt = -1;
@@ -242,6 +256,7 @@ internal static unsafe class Program
         long v = _store.DataVersion;
         if (v == _dataVersion) return;
         _dataVersion = v;
+        SavedToday.Clear();
         _timers = _store.Timers().ToDictionary(t => t.AppKey, StringComparer.OrdinalIgnoreCase);
         _focus = _store.Focus();
         _bedtime = _store.Bedtime();
@@ -251,31 +266,43 @@ internal static unsafe class Program
 
     static void CheckPaused(ForegroundApp? app, DateTimeOffset now)
     {
-        bool screenOpen = _pausedScreen is { HasExited: false };
-        // Sites are paused by the extension inside the browser, not with the full-screen cover.
-        if (app is null || _locked || Sites.IsSite(app.Key)) return;
+        if (app is null || _locked) return;
         _timers.TryGetValue(app.Key, out var timer);
-        var reason = timer is null && !_focus.IsActive(now) ? PauseReason.None
-            : Pausing.Check(app.Key, timer is null ? 0 : UsedToday(app.Key), timer, _focus, now);
-        if (reason == PauseReason.None) return;
-        if (screenOpen) return;
-        // Don't flash it again straight away if it was just closed.
-        if (_pausedFor == app.Key && Environment.TickCount64 - _pausedShownAt < 1500) return;
+        if (timer is null && !_focus.IsActive(now)) return;
+        long used = timer is null ? 0 : UsedToday(app.Key);
+        if (Pausing.Check(app.Key, used, timer, _focus, now) != PauseReason.None)
+        {
+            // The cover goes by what's in the database, so make sure the last seconds are there.
+            if (timer is not null) Save();
+            StartCover(app);
+            return;
+        }
+        if (timer is null || Apps.AlwaysAllowed(app.Key)) return;
+        double left = Pausing.SecondsLeft(used, timer, now);
+        // Have the cover ready a little early, so it's there the moment the time is up.
+        if (left <= 12) StartCover(app);
+        if (left <= 300 && left > 60 && timer.MinutesPerDay > 5 && !timer.IsIgnored(now) && Warned.GetValueOrDefault(app.Key) != _today)
+        {
+            Warned[app.Key] = _today;
+            _tray.Notify("Time limit", $"{(int)Math.Ceiling(left / 60)} minutes left for {app.Name} today.");
+        }
+    }
 
+    static void StartCover(ForegroundApp app)
+    {
+        long tick = Environment.TickCount64;
+        if (Covers.TryGetValue(app.Key, out var c) && (!c.Process.HasExited || tick - c.At < 2_000)) return;
         var exe = Path.Combine(AppContext.BaseDirectory, "Hearth.exe");
         if (!File.Exists(exe)) return;
         try
         {
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
-            psi.ArgumentList.Add("--paused");
-            psi.ArgumentList.Add(app.Key);
-            psi.ArgumentList.Add(app.Name);
-            psi.ArgumentList.Add(reason == PauseReason.Focus ? "focus" : "timer");
-            psi.ArgumentList.Add(app.Pid.ToString());
-            psi.ArgumentList.Add(timer?.MinutesPerDay.ToString() ?? "0");
-            _pausedScreen = Process.Start(psi);
-            _pausedFor = app.Key;
-            _pausedShownAt = Environment.TickCount64;
+            foreach (var arg in new[] { "--db", _dbPath, "--paused", app.Key, app.Name }) psi.ArgumentList.Add(arg);
+            if (Process.Start(psi) is { } p)
+            {
+                c.Process?.Dispose();
+                Covers[app.Key] = (p, tick);
+            }
         }
         catch (Exception e) { Log(e); }
     }

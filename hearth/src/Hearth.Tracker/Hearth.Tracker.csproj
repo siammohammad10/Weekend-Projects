@@ -7,6 +7,7 @@
     <AssemblyName>Hearth.Tracker</AssemblyName>
     <RootNamespace>Hearth.Tracker</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>..\app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- Compiled ahead of time into one small .exe: no .NET runtime to load, so it stays light. -->
