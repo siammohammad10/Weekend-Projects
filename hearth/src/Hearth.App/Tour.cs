@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -59,6 +61,55 @@ internal static class Tour
         Check(main, "quick clicks");
         Save(main, folder, "2-after-quick-clicks");
         log.AppendLine("Every transition finished cleanly");
+
+        // Real mouse clicks. The highlight must move without a keyboard outline showing up before it.
+        main.ShowPage("Activity");
+        await Task.Delay(700);
+        await Press(Named<Button>(main, "Bedtime"), hold: 90);
+        for (int i = 0; i < 4; i++) { Save(main, folder, $"3-click-{i}"); await Task.Delay(50); }
+        await Task.Delay(600);
+        Check(main, "a real click");
+        if (main.CurrentName != "Bedtime") throw new InvalidOperationException("The click didn't reach the sidebar");
+
+        // Two switches, the second before the page is built again for the first.
+        var before = main.Store.Bedtime();
+        await Press(Named<Toggle>(main, "Use bedtime"), hold: 130, () => Save(main, folder, "4-switch-held"));
+        for (int i = 0; i < 3; i++) { await Task.Delay(40); Save(main, folder, $"4-switch-{i}"); }
+        await Press(Named<Toggle>(main, "Grayscale at bedtime"), hold: 40);
+        await Task.Delay(1200);
+        Check(main, "two switches");
+        var after = main.Store.Bedtime();
+        if (after.Enabled == before.Enabled || after.Grayscale == before.Grayscale) throw new InvalidOperationException("One of two quick switches was lost");
+        foreach (var t in new[] { "Use bedtime", "Grayscale at bedtime" })
+            if (!Named<Toggle>(main, t).Settled) throw new InvalidOperationException($"{t} stopped halfway");
+        Save(main, folder, "4-switch-done");
+        log.AppendLine("Clicks and switches finished cleanly");
+    }
+
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
+
+    static async Task Press(FrameworkElement e, int hold, Action? held = null)
+    {
+        var p = e.PointToScreen(new Point(e.ActualWidth / 2, e.ActualHeight / 2));
+        SetCursorPos((int)p.X, (int)p.Y);
+        await Task.Delay(60);
+        mouse_event(2, 0, 0, 0, IntPtr.Zero);
+        await Task.Delay(hold);
+        held?.Invoke();
+        mouse_event(4, 0, 0, 0, IntPtr.Zero);
+        await Task.Delay(20);
+    }
+
+    static T Named<T>(DependencyObject root, string name) where T : FrameworkElement =>
+        Find<T>(root, name) ?? throw new InvalidOperationException($"Nothing called {name}");
+
+    static T? Find<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        if (root is T e && System.Windows.Automation.AutomationProperties.GetName(e) == name) return e;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            if (Find<T>(VisualTreeHelper.GetChild(root, i), name) is { } found) return found;
+        return null;
     }
 
     static void Check(MainWindow main, string what)

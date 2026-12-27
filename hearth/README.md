@@ -109,7 +109,7 @@ Measured on GitHub's Windows machine (the windows-2025 image), not yet on a desk
 | | Private memory | Working set |
 | --- | --- | --- |
 | Tracker, after 15 seconds | 4.7 MB | 16.4 MB |
-| Dashboard, with its window open | 46.3 MB | 119.8 MB |
+| Dashboard, with its window open | 52.8 MB | 122.3 MB |
 
 When you close the dashboard, it exits completely, and only the tracker is left. Task Manager's "Memory" column shows private memory.
 
@@ -169,7 +169,7 @@ Checked on GitHub's Windows machine, on every change:
 
 - 36 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
 - The tracker builds with Native AOT (1.7 MB), runs, creates its database, registers the browser host, answers a message the way Chrome sends it, and quits when asked.
-- The dashboard draws every page, in light and dark, in a small window and a 1920-wide one. The real window is also clicked through, including faster than the pages can move, to check that every transition finishes.
+- The dashboard draws every page, in light and dark, in a small window and a 1920-wide one. The real window is also clicked through, including faster than the pages can move, with real mouse clicks too, to check that every transition finishes.
 - A timer on a real Notepad window: the cover comes up when the time is up, sits exactly on the window, follows it when it moves, takes the keyboard, and lets another app sit on top. OK, Close, Ignore limit and One more minute do what they say, and opening Notepad again covers it at once.
 - Setup.exe installs without an administrator prompt, starts the tracker and sets it to start with Windows; the uninstaller removes the app and the startup entry.
 - The package installs with the Windows App SDK runtime, Windows starts its widget provider through COM, and the packaged tracker answers through its alias the way Chrome would start it. Then it's removed.

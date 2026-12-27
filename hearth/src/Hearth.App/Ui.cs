@@ -75,27 +75,67 @@ internal static class Ui
 
     static readonly Dictionary<string, ControlTemplate> Templates = [];
 
-    static ControlTemplate ButtonTemplate(double radius)
+    // Under the pointer a button gets a light shade; pressed, a deeper one, and it gives a little,
+    // then springs back. Rows and segments only get the shade.
+    static ControlTemplate ButtonTemplate(double radius, bool gives = true, bool shades = true)
     {
-        var key = $"button{radius}{Theme.Dark}";
+        var key = $"button{radius}{gives}{shades}{Theme.Dark}{Motion.On}";
         if (Templates.TryGetValue(key, out var t)) return t;
-        t = (ControlTemplate)XamlReader.Parse($"""
+        string shade = ((SolidColorBrush)Theme.Text).Color.ToString();
+        string Fade(string target, double to, int ms) =>
+            $"""<DoubleAnimation Storyboard.TargetName="{target}" Storyboard.TargetProperty="Opacity" To="{Number(to)}" Duration="{Ms(ms)}"/>""";
+        string Scale(double to, int ms) => !gives ? "" : string.Concat(new[] { "ScaleX", "ScaleY" }.Select(axis =>
+            $"""<DoubleAnimation Storyboard.TargetName="root" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.{axis})" To="{Number(to)}" Duration="{Ms(ms)}"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>"""));
+        string Trigger(string property, string enter, string exit) => $"""
+            <Trigger Property="{property}" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard>{enter}</Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard>{exit}</Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            """;
+        t = (ControlTemplate)XamlReader.Parse($$"""
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
-              <Border x:Name="b" Background="{"{"}TemplateBinding Background{"}"}" CornerRadius="{radius}"
-                      Padding="{"{"}TemplateBinding Padding{"}"}" BorderThickness="2" BorderBrush="Transparent">
-                <ContentPresenter HorizontalAlignment="{"{"}TemplateBinding HorizontalContentAlignment{"}"}" VerticalAlignment="Center"/>
-              </Border>
+              <Grid x:Name="root" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
+                <Border Background="{TemplateBinding Background}" CornerRadius="{{Number(radius)}}"/>
+                <Border x:Name="hover" Background="{{shade}}" Opacity="0" CornerRadius="{{Number(radius)}}"/>
+                <Border x:Name="press" Background="{{shade}}" Opacity="0" CornerRadius="{{Number(radius)}}"/>
+                <Border Padding="{TemplateBinding Padding}" BorderThickness="2" BorderBrush="Transparent">
+                  <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                </Border>
+              </Grid>
               <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.82"/></Trigger>
-                <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.66"/></Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{((SolidColorBrush)Theme.Accent).Color}"/></Trigger>
-                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
+                {{Trigger("IsMouseOver", Fade("hover", shades ? 0.045 : 0, 120), Fade("hover", 0, 220))}}
+                {{Trigger("IsPressed", Fade("press", shades ? 0.09 : 0, 60) + Scale(0.965, 110), Fade("press", 0, 260) + Scale(1, 280))}}
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="root" Property="Opacity" Value="0.4"/></Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate>
             """);
         Templates[key] = t;
         return t;
+    }
+
+    static string Number(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    static string Ms(int ms) => $"0:0:{Number(Motion.On ? ms / 1000.0 : 0)}";
+
+    // The outline for moving around with the Tab key. WPF only draws it for the keyboard, never after a click.
+    static readonly Dictionary<double, Style> Outlines = [];
+    static Style Outline(double radius)
+    {
+        if (Outlines.TryGetValue(radius, out var s)) return s;
+        s = (Style)XamlReader.Parse($$"""
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Control">
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="Control">
+                    <Border BorderThickness="2" BorderBrush="{{((SolidColorBrush)Theme.Accent).Color}}" CornerRadius="{{Number(radius + 2)}}" Margin="-2" SnapsToDevicePixels="True"/>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+            </Style>
+            """);
+        Outlines[radius] = s;
+        return s;
     }
 
     public enum Kind { Primary, Secondary, Plain, Danger }
@@ -115,7 +155,7 @@ internal static class Ui
             Background = kind switch { Kind.Primary => Theme.Accent, Kind.Plain => Brushes.Transparent, _ => Theme.Fill },
             Padding = kind == Kind.Plain ? new Thickness(6, 4, 6, 4) : new Thickness(14, 6, 14, 6),
             Cursor = System.Windows.Input.Cursors.Hand,
-            FocusVisualStyle = null,
+            FocusVisualStyle = Outline(ButtonRadius),
             HorizontalAlignment = HorizontalAlignment.Left,
         };
         System.Windows.Automation.AutomationProperties.SetName(b, text);
@@ -124,17 +164,17 @@ internal static class Ui
     }
 
     // A full-width clickable row, like the rows in iOS Settings.
-    public static Button RowButton(UIElement content, Action onClick, bool selected = false)
+    public static Button RowButton(UIElement content, Action onClick, bool selected = false, bool shades = true)
     {
         var b = new Button
         {
-            Template = ButtonTemplate(10),
+            Template = ButtonTemplate(10, gives: false, shades),
             Content = content,
             Background = selected ? Theme.Selected : Brushes.Transparent,
             Padding = new Thickness(10, 7, 10, 7),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Cursor = System.Windows.Input.Cursors.Hand,
-            FocusVisualStyle = null,
+            FocusVisualStyle = Outline(10),
         };
         b.Click += (_, _) => onClick();
         return b;
@@ -144,54 +184,9 @@ internal static class Ui
 
     public static CheckBox Switch(bool on, Action<bool> changed, string accessibleName)
     {
-        var key = $"switch{Theme.Dark}";
-        if (!Templates.TryGetValue(key, out var t))
-        {
-            var off = ((SolidColorBrush)Theme.FillStrong).Color;
-            var accent = ((SolidColorBrush)Theme.Accent).Color;
-            t = (ControlTemplate)XamlReader.Parse($"""
-                <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="CheckBox">
-                  <Grid Width="50" Height="30" Background="Transparent">
-                    <Border x:Name="ring" CornerRadius="15" BorderThickness="2" BorderBrush="Transparent" Margin="-2"/>
-                    <Border CornerRadius="15" Background="{off}"/>
-                    <Border x:Name="track" CornerRadius="15" Background="{accent}" Opacity="0"/>
-                    <Border x:Name="knob" Width="26" Height="26" CornerRadius="13" Background="White"
-                            HorizontalAlignment="Left" Margin="2,0,0,0">
-                      <Border.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.22"/></Border.Effect>
-                    </Border>
-                  </Grid>
-                  <ControlTemplate.Triggers>
-                    <Trigger Property="IsChecked" Value="True">
-                      <Setter TargetName="track" Property="Opacity" Value="1"/>
-                      <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
-                      <Setter TargetName="knob" Property="Margin" Value="0,0,2,0"/>
-                    </Trigger>
-                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="{accent}"/></Trigger>
-                  </ControlTemplate.Triggers>
-                </ControlTemplate>
-                """);
-            Templates[key] = t;
-        }
-        var c = new CheckBox { Template = t, IsChecked = on, Cursor = System.Windows.Input.Cursors.Hand, FocusVisualStyle = null };
+        var c = new Toggle(on) { Cursor = System.Windows.Input.Cursors.Hand, FocusVisualStyle = Outline(15) };
         System.Windows.Automation.AutomationProperties.SetName(c, accessibleName);
         c.Click += (_, _) => changed(c.IsChecked == true);
-
-        // The page is rebuilt when something changes, so slide the knob from where it was before that.
-        bool was = Motion.Previous($"switch {accessibleName}", on ? 1 : 0) == 1;
-        if (was != on && Motion.On)
-        {
-            c.Loaded += Slide;
-            void Slide(object s, RoutedEventArgs e)
-            {
-                c.Loaded -= Slide;
-                if (c.Template.FindName("knob", c) is not Border knob || c.Template.FindName("track", c) is not Border track) return;
-                var at = new TranslateTransform();
-                knob.RenderTransform = at;
-                Motion.Run(at, TranslateTransform.XProperty, on ? -20 : 20, 0, 260);
-                Motion.Run(track, UIElement.OpacityProperty, on ? 0 : 1, on ? 1 : 0, 220);
-            }
-        }
         return c;
     }
 
@@ -215,12 +210,12 @@ internal static class Ui
             });
             var b = new Button
             {
-                Template = ButtonTemplate(7),
+                Template = ButtonTemplate(7, gives: false),
                 Content = T(options[i], 13, Theme.SemiBold, Theme.Text),
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 Background = Brushes.Transparent,
                 Padding = new Thickness(22, 5, 22, 5),
-                FocusVisualStyle = null,
+                FocusVisualStyle = Outline(7),
                 Cursor = System.Windows.Input.Cursors.Hand,
             };
             b.Click += (_, _) => { if (index != selected) changed(index); };
@@ -253,7 +248,7 @@ internal static class Ui
             Background = on ? Theme.Accent : Theme.Fill,
             Padding = new Thickness(12, 5, 12, 5),
             Margin = new Thickness(0, 0, 8, 8),
-            FocusVisualStyle = null,
+            FocusVisualStyle = Outline(ButtonRadius),
             Cursor = System.Windows.Input.Cursors.Hand,
         };
         b.Click += (_, _) => onClick();
@@ -273,7 +268,7 @@ internal static class Ui
                 Width = 32,
                 Height = 32,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
-                FocusVisualStyle = null,
+                FocusVisualStyle = Outline(ButtonRadius),
                 Cursor = System.Windows.Input.Cursors.Hand,
             };
             System.Windows.Automation.AutomationProperties.SetName(b, name);

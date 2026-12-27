@@ -299,10 +299,10 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
         var app = Store.App(key);
         if (_draftFor != key) { _draftFor = key; _draftMinutes = existing?.MinutesPerDay ?? 60; }
         var chips = new WrapPanel { Margin = new Thickness(0, 14, 0, 4) };
-        foreach (var m in Presets) chips.Children.Add(Chip(Format.Minutes(m), _draftMinutes == m, () => { _draftMinutes = m; Main.Refresh(); }));
+        foreach (var m in Presets) chips.Children.Add(Chip(Format.Minutes(m), _draftMinutes == m, () => { _draftMinutes = m; Main.Refresh(Change.Body); }));
         var stepper = Stepper(Format.Minutes(_draftMinutes),
-            () => { _draftMinutes = _draftMinutes <= 5 ? Math.Max(1, _draftMinutes - 1) : Math.Max(5, _draftMinutes - 5); Main.Refresh(); },
-            () => { _draftMinutes = _draftMinutes < 5 ? _draftMinutes + 1 : Math.Min(23 * 60, _draftMinutes + 5); Main.Refresh(); }, "limit");
+            () => { _draftMinutes = _draftMinutes <= 5 ? Math.Max(1, _draftMinutes - 1) : Math.Max(5, _draftMinutes - 5); Main.Refresh(Change.Body); },
+            () => { _draftMinutes = _draftMinutes < 5 ? _draftMinutes + 1 : Math.Min(23 * 60, _draftMinutes + 5); Main.Refresh(Change.Body); }, "limit");
         var buttons = Stack(Orientation.Horizontal,
             Btn(existing is null ? "Add timer" : "Save", () =>
             {
@@ -335,7 +335,9 @@ internal sealed class BedtimePage(MainWindow main) : Page(main)
         var page = Stack(Title("Bedtime"),
             Caption("At bedtime the screen turns gray, which makes it a little less tempting to keep going. It goes back to color in the morning, or as soon as you turn bedtime off."));
 
-        void Save(BedtimeSettings n) { Store.SetBedtime(n); Main.Refresh(); }
+        // Changes start from what's saved, so two quick ones both count.
+        void Save(Func<BedtimeSettings, BedtimeSettings> change) { Store.SetBedtime(change(Store.Bedtime())); Main.Refresh(Change.Body); }
+        void Flip(Func<BedtimeSettings, BedtimeSettings> change) { Store.SetBedtime(change(Store.Bedtime())); Main.RefreshSoon(); }
         TimeOnly Step(TimeOnly t, int minutes) => t.AddMinutes(minutes);
         string Show(TimeOnly t) => t.ToString("t", CultureInfo.CurrentCulture);
 
@@ -346,23 +348,23 @@ internal sealed class BedtimePage(MainWindow main) : Page(main)
         {
             bool on = b.Window.Days.Has(d);
             days.Children.Add(Chip(CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedDayName(d), on, () =>
-                Save(b with { Window = b.Window with { Days = b.Window.Days ^ DaysExt.Of(d) } })));
+                Save(n => n with { Window = n.Window with { Days = n.Window.Days ^ DaysExt.Of(d) } })));
         }
         left.Children.Add(Card(Stack(
             Row(Stack(T("Use bedtime", 15, Theme.SemiBold), T(b.Enabled ? Describe(b) : "Off", 13, Theme.Regular, Theme.Secondary)),
-                Switch(b.Enabled, on => Save(b with { Enabled = on }), "Use bedtime")),
+                Switch(b.Enabled, on => Flip(n => n with { Enabled = on }), "Use bedtime")),
             Divider(),
-            Row(T("Starts", 14, Theme.Medium), Stepper(Show(b.Window.Start), () => Save(b with { Window = b.Window with { Start = Step(b.Window.Start, -15) } }),
-                () => Save(b with { Window = b.Window with { Start = Step(b.Window.Start, 15) } }), "start time")),
-            Row(T("Ends", 14, Theme.Medium), Stepper(Show(b.Window.End), () => Save(b with { Window = b.Window with { End = Step(b.Window.End, -15) } }),
-                () => Save(b with { Window = b.Window with { End = Step(b.Window.End, 15) } }), "end time")).With(r => r.Margin = new Thickness(0, 10, 0, 0)),
+            Row(T("Starts", 14, Theme.Medium), Stepper(Show(b.Window.Start), () => Save(n => n with { Window = n.Window with { Start = Step(n.Window.Start, -15) } }),
+                () => Save(n => n with { Window = n.Window with { Start = Step(n.Window.Start, 15) } }), "start time")),
+            Row(T("Ends", 14, Theme.Medium), Stepper(Show(b.Window.End), () => Save(n => n with { Window = n.Window with { End = Step(n.Window.End, -15) } }),
+                () => Save(n => n with { Window = n.Window with { End = Step(n.Window.End, 15) } }), "end time")).With(r => r.Margin = new Thickness(0, 10, 0, 0)),
             Divider(),
             T("Days", 14, Theme.Medium),
             days)));
 
         right.Children.Add(Card(Row(
             Stack(T("Grayscale", 15, Theme.SemiBold), T("The whole screen shows in shades of gray.", 13, Theme.Regular, Theme.Secondary)),
-            Switch(b.Grayscale, on => Save(b with { Grayscale = on }), "Grayscale at bedtime"))));
+            Switch(b.Grayscale, on => Flip(n => n with { Grayscale = on }), "Grayscale at bedtime"))));
         Body = new Columns(left, right) { Margin = new Thickness(0, 22, 0, 0) };
         page.Children.Add(Body);
         return page;
@@ -428,7 +430,7 @@ internal sealed class FocusPage(MainWindow main) : Page(main)
             var name = Stack(T(app.Name, 14, Theme.SemiBold), T(Categories.Label(app.Category), 12, Theme.Regular, Theme.Secondary));
             Grid.SetColumn(name, 1);
             row.Children.Add(name);
-            var sw = Switch(on, v => { Store.SetFocusApp(app.Key, v); Main.Refresh(); }, $"Pause {app.Name} in Focus mode");
+            var sw = Switch(on, v => { Store.SetFocusApp(app.Key, v); Main.RefreshSoon(); }, $"Pause {app.Name} in Focus mode");
             Grid.SetColumn(sw, 2);
             row.Children.Add(sw);
             list.Children.Add(row.With(r => r.Margin = new Thickness(10, 6, 10, 6)));
@@ -464,7 +466,7 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
         else
             left.Children.Add(Card(Stack(
                 Row(Stack(T("Start with Windows", 15, Theme.SemiBold), T("Counting only happens while the tracker is running, so leave this on.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap)),
-                    Switch(startup, on => { Store.SetSetting("startup", on ? "1" : "0"); Native.SetStartWithWindows(on); Main.Refresh(); }, "Start with Windows")))));
+                    Switch(startup, on => { Store.SetSetting("startup", on ? "1" : "0"); Native.SetStartWithWindows(on); Main.RefreshSoon(); }, "Start with Windows")))));
 
         left.Children.Add(SectionLabel("Websites"));
         left.Children.Add(Card(WebsitesCard()));

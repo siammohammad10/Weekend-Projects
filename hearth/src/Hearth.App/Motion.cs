@@ -54,7 +54,7 @@ internal static class Motion
     // Moves a value from wherever it is right now, so a second click takes over smoothly.
     public static void Glide<T>(T target, DependencyProperty property, double to, int ms) where T : DependencyObject, IAnimatable
     {
-        if (!On) { target.BeginAnimation(property, null); target.SetValue(property, to); return; }
+        if (!On || ms == 0) { target.BeginAnimation(property, null); target.SetValue(property, to); return; }
         target.BeginAnimation(property, Curve(null, to, ms, 0), HandoffBehavior.SnapshotAndReplace);
     }
 

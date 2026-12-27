@@ -26,8 +26,10 @@ internal sealed class MainWindow : Window
     Page _current;
     readonly Grid _root = new();
     readonly Grid _content = new() { ClipToBounds = true };
-    readonly TranslateTransform _markerAt = new();
-    readonly List<(Button Row, ShapePath Icon, TextBlock Label)> _nav = [];
+    readonly List<(Border Highlight, ShapePath Icon, TextBlock Label)> _nav = [];
+    Page? _shown;
+    // After a switch is flipped, the page is built again once the switch has finished moving.
+    readonly DispatcherTimer _soon = new() { Interval = TimeSpan.FromMilliseconds(320) };
     ScrollViewer? _scroll;
     FrameworkElement? _body;
     long _dataVersion;
@@ -79,12 +81,14 @@ internal sealed class MainWindow : Window
             else { resized.Stop(); resized.Start(); }
         };
 
+        _soon.Tick += (_, _) => { if (Mouse.LeftButton != MouseButtonState.Pressed) Refresh(Change.Body); };
+
         // Keep the numbers fresh while the window is open: the tracker saves about every 30 seconds.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         timer.Tick += (_, _) =>
         {
             long v = Store.DataVersion;
-            bool busy = _content.IsKeyboardFocusWithin || _content.Children.Count > 1 || Mouse.LeftButton == MouseButtonState.Pressed;
+            bool busy = _content.IsKeyboardFocusWithin || _content.Children.Count > 1 || _soon.IsEnabled || Mouse.LeftButton == MouseButtonState.Pressed;
             if (v != _dataVersion && !busy) { _dataVersion = v; Refresh(); }
         };
         timer.Start();
@@ -165,28 +169,23 @@ internal sealed class MainWindow : Window
         DockPanel.SetDock(footer, Dock.Bottom);
         sidebar.Children.Add(footer);
 
-        // The highlight is one shape that slides to the page you pick.
-        var marker = new Border
-        {
-            Height = RowHeight, CornerRadius = new CornerRadius(10), Background = Theme.Selected,
-            VerticalAlignment = VerticalAlignment.Top, RenderTransform = _markerAt,
-        };
+        // As on a Mac, the row you click lights up at once and the page follows.
         var rows = Stack();
         foreach (var page in _pages)
         {
             var icon = Glyph(page.Glyph, Theme.Secondary).With(g => g.Margin = new Thickness(0, 0, 12, 0));
             var label = T(page.Name, 14, Theme.Medium);
-            var row = RowButton(Stack(Orientation.Horizontal, icon, label), () => Show(page)).With(b =>
+            var row = RowButton(Stack(Orientation.Horizontal, icon, label), () => Show(page), shades: false).With(b =>
             {
                 b.Height = RowHeight;
-                b.Margin = new Thickness(0, 0, 0, RowPitch - RowHeight);
                 b.Padding = new Thickness(10, 0, 10, 0);
                 System.Windows.Automation.AutomationProperties.SetName(b, page.Name);
             });
-            _nav.Add((row, icon, label));
-            rows.Children.Add(row);
+            var highlight = new Border { CornerRadius = new CornerRadius(10), Background = Theme.Selected, Opacity = 0 };
+            _nav.Add((highlight, icon, label));
+            rows.Children.Add(new Grid { Height = RowHeight, Margin = new Thickness(0, 0, 0, RowPitch - RowHeight), Children = { highlight, row } });
         }
-        sidebar.Children.Add(new Grid { Margin = new Thickness(12, 0, 12, 0), Children = { marker, rows } });
+        sidebar.Children.Add(new Grid { Margin = new Thickness(12, 0, 12, 0), Children = { rows } });
         MarkCurrent();
         return sidebar;
     }
@@ -198,8 +197,8 @@ internal sealed class MainWindow : Window
             bool on = _pages[i] == _current;
             _nav[i].Icon.Stroke = on ? Theme.Accent : Theme.Secondary;
             _nav[i].Label.FontWeight = on ? Theme.SemiBold : Theme.Medium;
+            Motion.Glide(_nav[i].Highlight, OpacityProperty, on ? 1 : 0, on ? 0 : 160);
         }
-        Motion.Glide(_markerAt, TranslateTransform.YProperty, _pages.IndexOf(_current) * RowPitch, 320);
     }
 
     // ---------- pages ----------
@@ -207,11 +206,17 @@ internal sealed class MainWindow : Window
     public void Show(Page page)
     {
         if (page == _current && _scroll is not null) { Refresh(); return; }
-        int direction = _pages.IndexOf(page) >= _pages.IndexOf(_current) ? 1 : -1;
         _current = page;
         MarkCurrent();
         // Before the window has a size, the page is built when it gets one.
-        if (_scroll is not null) Refresh(Change.Page, enter: true, direction);
+        if (_scroll is null) return;
+        // Building the page takes a moment, so let the highlight show first.
+        Motion.AfterLayout(Dispatcher, () =>
+        {
+            if (_current != page || _shown == page) return;
+            int from = _shown is null ? 0 : _pages.IndexOf(_shown);
+            Refresh(Change.Page, enter: true, _pages.IndexOf(page) >= from ? 1 : -1);
+        });
     }
 
     public void ShowPage(string name)
@@ -223,9 +228,13 @@ internal sealed class MainWindow : Window
     public void ShowTimers(string appKey) { _timers.Edit(appKey); Show(_timers); }
     public void ShowDay(DateOnly day) { _activity.ShowDay(day); Show(_activity); }
 
+    public void RefreshSoon() { _soon.Stop(); _soon.Start(); }
+
     // Builds the current page again. The old one stays on top and fades away, so nothing flashes.
     public void Refresh(Change change = Change.Instant, bool enter = false, int direction = 0)
     {
+        _soon.Stop();
+        _shown = _current;
         var old = _scroll;
         double offset = change != Change.Page && old is not null ? old.VerticalOffset : 0;
 
@@ -271,6 +280,8 @@ internal sealed class MainWindow : Window
         });
     }
 
+    internal string CurrentName => _current.Name;
     // For the tour in CI: nothing left over from a transition.
-    internal bool Settled => _content.Children.Count == 1 && _content.Children[0] == _scroll && _markerAt.Y == _pages.IndexOf(_current) * RowPitch;
+    internal bool Settled => _content.Children.Count == 1 && _content.Children[0] == _scroll && _shown == _current
+        && _nav.Select((n, i) => n.Highlight.Opacity == (_pages[i] == _current ? 1 : 0)).All(ok => ok);
 }
