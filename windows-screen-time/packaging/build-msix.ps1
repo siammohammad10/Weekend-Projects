@@ -34,7 +34,6 @@ $warName = $fm.Package.Identity.Name; $warVersion = $fm.Package.Identity.Version
 $layout = Join-Path ([IO.Path]::GetTempPath()) "screentime-msix-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory $layout | Out-Null
 Copy-Item (Join-Path $root 'out/ScreenTime.exe'), (Join-Path $root 'out/ScreenTime.Tracker.exe') $layout
-Copy-Item (Join-Path $root 'extension') (Join-Path $layout 'extension') -Recurse
 Copy-Item (Join-Path $here 'Assets') (Join-Path $layout 'Assets') -Recurse
 Copy-Item (Join-Path $here 'Public') (Join-Path $layout 'Public') -Recurse
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $layout 'LICENSE.txt')

@@ -20,8 +20,6 @@ static class Fixture
             (@"C:\Windows\explorer.exe", "Windows Explorer", 0.6),
             (@"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE", "Microsoft Word", 1.4),
             (@"C:\Program Files\KiCad\9.0\bin\kicad.exe", "KiCad", 0.8),
-            ("site:youtube.com", "youtube.com", 1.3),
-            ("site:github.com", "github.com", 0.9),
         };
         var rng = new Random(7);
         for (int d = 13; d >= 0; d--)

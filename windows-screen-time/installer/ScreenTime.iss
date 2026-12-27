@@ -37,7 +37,6 @@ RestartApplications=no
 Source: "{#OutDir}\ScreenTime.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#OutDir}\ScreenTime.Tracker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
-Source: "..\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{userprograms}\Windows Screen Time"; Filename: "{app}\ScreenTime.exe"; Comment: "See your screen time"
@@ -51,9 +50,12 @@ Filename: "{app}\ScreenTime.Tracker.exe"; Flags: nowait runasoriginaluser
 Filename: "{app}\ScreenTime.exe"; Description: "Open Windows Screen Time"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Registry]
-; The browser extension starts the tracker to report sites. The tracker also writes these itself.
-Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime"; ValueType: string; ValueName: ""; ValueData: "{localappdata}\WindowsScreenTime\com.siammohammad10.screentime.json"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.screentime"; ValueType: string; ValueName: ""; ValueData: "{localappdata}\WindowsScreenTime\com.siammohammad10.screentime.json"; Flags: uninsdeletekey
+; Versions 0.3 and 0.4 set up a browser extension, which has been taken out. Remove what they left.
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime"; Flags: deletekey dontcreatekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.screentime"; Flags: deletekey dontcreatekey
+
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\extension"
 
 [UninstallRun]
 Filename: "{app}\ScreenTime.Tracker.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated; RunOnceId: "QuitTracker"

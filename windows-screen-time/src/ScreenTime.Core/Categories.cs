@@ -82,7 +82,6 @@ public static class Categories
 
     public static Category Guess(string appKey)
     {
-        if (Sites.IsSite(appKey)) return Sites.Guess(appKey);
         var stem = Apps.FileStem(appKey);
         if (ByExe.TryGetValue(stem, out var c)) return c;
         // Packaged apps: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" -> look at the name part.

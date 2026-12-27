@@ -63,14 +63,6 @@ internal static unsafe class Program
             else if (args[i] == "--exit-after" && i + 1 < args.Length) _exitAfter = long.Parse(args[++i]) * 1000;
         }
 
-        // Started by Chrome or Edge for the extension: talk over stdin and stdout, then exit.
-        if (args.Length > 0 && (args[0].StartsWith("chrome-extension://", StringComparison.Ordinal) || args.Contains("--native-host")))
-        {
-            using var hostStore = new Store(dbPath);
-            new NativeHost(hostStore, Console.OpenStandardInput(), Console.OpenStandardOutput()).Run();
-            return 0;
-        }
-
         // One tracker per user.
         CreateMutexW(IntPtr.Zero, true, @"Local\WindowsScreenTime.Tracker");
         if (Marshal.GetLastPInvokeError() == 183 /* ERROR_ALREADY_EXISTS */) return 0;
@@ -82,8 +74,7 @@ internal static unsafe class Program
         _packaged = IsPackaged();
         // In the .msix package, Windows starts the tracker through the package's startup task instead.
         if (!_packaged) RegisterStartup();
-        CopyExtension();
-        RegisterNativeHost();
+        RemoveBrowserSetup();
 
         fixed (char* cls = "WindowsScreenTimeTracker")
         {
@@ -168,9 +159,6 @@ internal static unsafe class Program
     {
         var now = DateTimeOffset.UtcNow;
         var app = Foreground.Current(out var hwnd);
-        // In Chrome or Edge, the extension says which site is in the active tab; count the site instead.
-        if (app is not null && BrowserOf(app.Path) is { } browser && _store.BrowserSite(browser, now, TimeSpan.FromSeconds(6)) is { } site)
-            app = app with { Key = Sites.Key(site), Name = site };
         var input = new LASTINPUTINFO { cbSize = (uint)sizeof(LASTINPUTINFO) };
         uint idleMs = GetLastInputInfo(ref input) ? unchecked(GetTickCount() - input.dwTime) : 0;
         CallNtPowerInformation(16 /* SystemExecutionState */, IntPtr.Zero, 0, out uint state, 4);
@@ -197,13 +185,6 @@ internal static unsafe class Program
 
         if (_exitAfter >= 0 && tick - _startedAt >= _exitAfter) DestroyWindow(_hwnd);
     }
-
-    static string? BrowserOf(string path) => Apps.FileStem(path).ToLowerInvariant() switch
-    {
-        "chrome" => "chrome",
-        "msedge" => "edge",
-        _ => null,
-    };
 
     static void Save()
     {
@@ -250,8 +231,7 @@ internal static unsafe class Program
     static void CheckPaused(ForegroundApp? app, DateTimeOffset now)
     {
         bool screenOpen = _pausedScreen is { HasExited: false };
-        // Sites are paused by the extension inside the browser, not with the full-screen cover.
-        if (app is null || _locked || Sites.IsSite(app.Key)) return;
+        if (app is null || _locked) return;
         _timers.TryGetValue(app.Key, out var timer);
         var reason = timer is null && !_focus.IsActive(now) ? PauseReason.None
             : Pausing.Check(app.Key, timer is null ? 0 : UsedToday(app.Key), timer, _focus, now);
@@ -319,44 +299,19 @@ internal static unsafe class Program
         catch (Exception e) { Log(e); }
     }
 
-    // Lets the Chrome and Edge extension start this program to report sites. The manifest lives in the
-    // data folder, and in the package it points at the package's alias for this program.
-    static void RegisterNativeHost()
+    // Versions 0.3 and 0.4 set up a browser extension. It's gone, so remove what they left behind.
+    static void RemoveBrowserSetup()
     {
+        const string name = "com.siammohammad10.screentime";
         try
         {
-            string host = _packaged
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "ScreenTimeTracker.exe")
-                : Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "ScreenTime.Tracker.exe");
-            var manifest = Path.Combine(Store.DataFolder(), NativeHost.Name + ".json");
-            File.WriteAllText(manifest, NativeHost.Manifest(host, NativeHost.ExtensionIds));
             foreach (var browser in new[] { @"Software\Google\Chrome", @"Software\Microsoft\Edge" })
-            {
-                using var key = Registry.CurrentUser.CreateSubKey($@"{browser}\NativeMessagingHosts\{NativeHost.Name}");
-                key.SetValue("", manifest);
-            }
-        }
-        catch (Exception e) { Log(e); }
-    }
-
-    // Keeps a copy of the extension in the data folder, where Chrome's "Load unpacked" can always reach it.
-    static void CopyExtension()
-    {
-        try
-        {
-            var from = Path.Combine(AppContext.BaseDirectory, "extension");
-            if (!Directory.Exists(from)) return;
-            var to = Path.Combine(Store.DataFolder(), "extension");
-            foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
-            {
-                var target = Path.Combine(to, Path.GetRelativePath(from, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                if (!File.Exists(target) || File.GetLastWriteTimeUtc(target) != File.GetLastWriteTimeUtc(file) || new FileInfo(target).Length != new FileInfo(file).Length)
-                {
-                    File.Copy(file, target, true);
-                    File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(file));
-                }
-            }
+                Registry.CurrentUser.DeleteSubKeyTree($@"{browser}\NativeMessagingHosts\{name}", false);
+            var data = Path.GetDirectoryName(Store.DefaultPath())!;
+            var manifest = Path.Combine(data, name + ".json");
+            if (File.Exists(manifest)) File.Delete(manifest);
+            var extension = Path.Combine(data, "extension");
+            if (Directory.Exists(extension)) Directory.Delete(extension, true);
         }
         catch (Exception e) { Log(e); }
     }

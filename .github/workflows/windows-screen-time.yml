@@ -52,6 +52,9 @@ jobs:
       - name: Run the tracker and measure its memory
         run: |
           $db = Join-Path $env:RUNNER_TEMP 'smoke.db'
+          # What 0.3 and 0.4 left for the browser extension, which the tracker should now remove.
+          $oldKey = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime'
+          New-Item -Path $oldKey -Force | Out-Null
           $p = Start-Process -FilePath out/ScreenTime.Tracker.exe -ArgumentList '--db', $db, '--exit-after', '25' -PassThru
           Start-Sleep -Seconds 15
           $p.Refresh()
@@ -61,34 +64,8 @@ jobs:
           if (-not $p.HasExited) { $p.Kill(); throw "The tracker didn't exit when asked" }
           if (-not (Test-Path $db)) { throw "The tracker didn't create its database" }
           "Tracker exited with code $($p.ExitCode) and created its database"
-          $manifest = Join-Path $env:LOCALAPPDATA 'WindowsScreenTime\com.siammohammad10.screentime.json'
-          if (-not (Test-Path $manifest)) { throw "The tracker didn't write the browser extension's host manifest" }
-          "Host manifest: $(Get-Content $manifest -Raw)"
-          $k = (Get-ItemProperty 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.screentime').'(default)'
-          if ($k -notlike '*com.siammohammad10.screentime.json') { throw "The Chrome host key is missing" }
-          "Host manifest written and registered for Chrome: $k"
-
-      - name: Talk to the tracker the way Chrome does
-        run: |
-          $db = Join-Path $env:RUNNER_TEMP 'host.db'
-          $psi = [Diagnostics.ProcessStartInfo]::new((Resolve-Path out/ScreenTime.Tracker.exe).Path)
-          $psi.ArgumentList.Add('chrome-extension://kpghpjoigdhnhclnkjgomobmikopcgil/')
-          $psi.ArgumentList.Add('--db'); $psi.ArgumentList.Add($db)
-          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
-          $p = [Diagnostics.Process]::Start($psi)
-          $body = [Text.Encoding]::UTF8.GetBytes('{"type":"active","browser":"chrome","site":"youtube.com"}')
-          $in = $p.StandardInput.BaseStream
-          $in.Write([BitConverter]::GetBytes([uint32]$body.Length), 0, 4); $in.Write($body, 0, $body.Length); $in.Flush()
-          $out = $p.StandardOutput.BaseStream
-          $len = New-Object byte[] 4; $n = 0; while ($n -lt 4) { $n += $out.Read($len, $n, 4 - $n) }
-          $size = [BitConverter]::ToUInt32($len, 0); $reply = New-Object byte[] $size; $n = 0
-          while ($n -lt $size) { $n += $out.Read($reply, $n, $size - $n) }
-          $text = [Text.Encoding]::UTF8.GetString($reply)
-          $in.Close(); $p.WaitForExit(10000) | Out-Null
-          "Reply: $text"
-          if ($text -notlike '*"type":"state"*') { throw "Unexpected reply" }
-          if (-not $p.HasExited) { throw "The host didn't exit when the browser closed the pipe" }
-          "The host answered and exited when the pipe closed"
+          if (Test-Path $oldKey) { throw "The tracker didn't remove the old browser extension setup" }
+          "The old browser extension setup was removed"
 
       - name: Make test data and draw each page
         run: |
@@ -136,7 +113,7 @@ jobs:
           choco install innosetup --no-progress -y | Out-Null
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=$env:VERSION" installer/ScreenTime.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-          Compress-Archive -Path out/ScreenTime.exe, out/ScreenTime.Tracker.exe, LICENSE, extension -DestinationPath "dist/WindowsScreenTime-$env:VERSION-portable.zip"
+          Compress-Archive -Path out/ScreenTime.exe, out/ScreenTime.Tracker.exe, LICENSE -DestinationPath "dist/WindowsScreenTime-$env:VERSION-portable.zip"
           Get-ChildItem dist | Format-Table Name, @{n='MB';e={[math]::Round($_.Length/1MB,2)}}
 
       - name: Build the .msix package
@@ -185,22 +162,6 @@ jobs:
           "Windows started the widget provider through COM: $($server.CommandLine)"
           [Runtime.InteropServices.Marshal]::ReleaseComObject($obj) | Out-Null
 
-          # Chrome starts the packaged tracker through the package's alias; check that path answers.
-          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\ScreenTimeTracker.exe'
-          if (-not (Test-Path $alias)) { throw "The package's alias for the tracker is missing" }
-          $psi = [Diagnostics.ProcessStartInfo]::new($alias)
-          $psi.ArgumentList.Add('chrome-extension://kpghpjoigdhnhclnkjgomobmikopcgil/')
-          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
-          $p = [Diagnostics.Process]::Start($psi)
-          $body = [Text.Encoding]::UTF8.GetBytes('{"type":"active","browser":"edge","site":"github.com"}')
-          $in = $p.StandardInput.BaseStream
-          $in.Write([BitConverter]::GetBytes([uint32]$body.Length), 0, 4); $in.Write($body, 0, $body.Length); $in.Flush()
-          $out = $p.StandardOutput.BaseStream
-          $len = New-Object byte[] 4; $n = 0; while ($n -lt 4) { $n += $out.Read($len, $n, 4 - $n) }
-          $size = [BitConverter]::ToUInt32($len, 0); $reply = New-Object byte[] $size; $n = 0
-          while ($n -lt $size) { $n += $out.Read($reply, $n, $size - $n) }
-          $in.Close(); $p.WaitForExit(10000) | Out-Null
-          "The packaged tracker answered as the browser host: $([Text.Encoding]::UTF8.GetString($reply))"
           Get-Process -Name ScreenTime, ScreenTime.Tracker -ErrorAction SilentlyContinue | Stop-Process -Force
           Remove-AppxPackage $pkg.PackageFullName
           "Removed the package"
@@ -244,31 +205,9 @@ jobs:
           name: windows-screen-time-renders
           path: windows-screen-time/renders/*.png
 
-  # The extension and its native host, in Chromium on Linux. The host is the test program, which runs
-  # the same NativeHost code as the tracker.
-  extension:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: windows-screen-time
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - name: Build the test program
-        run: dotnet build tests/ScreenTime.Tests -c Release
-      - name: Install Playwright and Chromium
-        run: |
-          npm install --no-save playwright@1.57.0
-          npx playwright install --with-deps chromium
-      - name: Run the extension test
-        run: node tests/extension/e2e.mjs
-
   # Publishes a pre-release when VERSION changes on main, with the installer and the portable zip.
   release:
-    needs: [build, extension]
+    needs: build
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
