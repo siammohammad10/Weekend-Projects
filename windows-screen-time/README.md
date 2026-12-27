@@ -20,7 +20,7 @@ Everything stays on the PC. Nothing is sent anywhere.
 | **Focus mode** | Pick your distracting apps; while Focus mode is on, they're paused. Take a 5, 15 or 30 minute break whenever you need one. |
 | **Widget** | A Windows 11 widget (Win + W) in small, medium and large, with today's time, top apps and timers running low. Package version only. |
 | **Notifications** | How many notifications each app sent, after you allow it. Package version only. |
-| **Light** | The tracker that's always running is one 3.3 MB program using about 5 MB of private memory. The dashboard only runs while its window is open. |
+| **Light** | The tracker that's always running is one 3.1 MB program using about 5 MB of private memory. The dashboard only runs while its window is open. |
 
 ### What counts as screen time
 
@@ -92,8 +92,8 @@ Measured on GitHub's Windows machine (the windows-2025 image), not yet on a desk
 
 | | Private memory | Working set |
 | --- | --- | --- |
-| Tracker, after 15 seconds | 4.7 MB | 16.6 MB |
-| Dashboard, with its window open | 44.6 MB | 117.7 MB |
+| Tracker, after 15 seconds | 4.7 MB | 16.4 MB |
+| Dashboard, with its window open | 40.0 MB | 106.3 MB |
 
 When you close the dashboard, it exits completely, and only the tracker is left. Task Manager's "Memory" column shows private memory.
 
