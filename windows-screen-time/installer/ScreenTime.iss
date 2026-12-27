@@ -91,7 +91,8 @@ var
   Reg, Path: String;
   Code: Integer;
 begin
-  Reg := 'Windows Registry Editor Version 5.00' + #13#10 + #13#10;
+  // REGEDIT4 is the header for a plain (not UTF-16) .reg file, which is what SaveStringToFile writes.
+  Reg := 'REGEDIT4' + #13#10 + #13#10;
 #if ChromeId != ""
   if Add then
     Reg := Reg + '[HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}]' + #13#10 + '"update_url"="https://clients2.google.com/service/update2/crx"' + #13#10 + #13#10
