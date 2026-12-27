@@ -120,6 +120,7 @@ internal static unsafe class Program
         RegisterPowerSettingNotification(_hwnd, GUID_CONSOLE_DISPLAY_STATE, 0);
         _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
         _locked = IsLocked();
+        CountSignIn();
 
         _tray = new Tray(_hwnd, TrayMessage);
         _tray.Add();
@@ -295,6 +296,16 @@ internal static unsafe class Program
         CategoryCache.Clear();
         _rules = _store.Rules();
         _bedtime = _store.Bedtime();
+        Foreground.Folders = _store.AppFolders();
+    }
+
+    static void CountSignIn()
+    {
+        try
+        {
+            if (SignedInAt() is { } at) _store.RecordSignIn(at, DateTimeOffset.UtcNow, atTheScreen: !_locked);
+        }
+        catch (Exception e) { Log(e); }
     }
 
     // ---------- limits, Focus mode and downtime ----------

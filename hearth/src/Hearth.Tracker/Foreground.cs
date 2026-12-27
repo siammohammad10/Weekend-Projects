@@ -14,6 +14,9 @@ internal static unsafe class Foreground
     static readonly Dictionary<uint, Cached> ByPid = [];
     static readonly Dictionary<string, string> NameByPath = new(StringComparer.OrdinalIgnoreCase);
 
+    // The games you added, from the database.
+    public static IReadOnlyList<AppFolder> Folders { get; set; } = [];
+
     public static ForegroundApp? Current(out IntPtr hwnd)
     {
         hwnd = GetForegroundWindow();
@@ -39,7 +42,8 @@ internal static unsafe class Foreground
             app = ForPid(child);
             if (app is null) return null;
         }
-        if (Apps.IsWindowsShell(app.Key)) return null;
+        if (Apps.IsWindowsShell(app.Key) || Apps.IsWindowsShell(app.Path)) return null;
+        foreach (var f in Folders) if (f.Has(app.Path)) return app with { Key = f.Key, Name = f.Name };
         return app;
     }
 

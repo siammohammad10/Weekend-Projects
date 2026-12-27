@@ -247,6 +247,7 @@ internal sealed class MainWindow : Window
         var p = _pages.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || x.GetType().Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
         if (p is not null) Show(p);
     }
+    public void ShowAddTimer() { _timers.Add(); Show(_timers); }
     public void ShowTimers(string appKey) { _timers.Edit(appKey); Show(_timers); }
     public void ShowDay(DateOnly day) { _activity.ShowDay(day); Show(_activity); }
 

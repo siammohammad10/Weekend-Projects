@@ -46,14 +46,37 @@ internal abstract class Page(MainWindow main)
         for (int i = 0; i < 7; i++) yield return (DayOfWeek)(((int)first + i) % 7);
     }
 
+    // Open while you're choosing an app that isn't in a list yet.
+    protected AppPicker? Adding { get; private set; }
+
+    protected void StartAdding(Action<string> picked)
+    {
+        void Close() { Adding = null; Main.Refresh(Change.Body); }
+        Adding = new AppPicker(Main, key => { picked(key); Close(); }, Close);
+    }
+
+    protected UIElement AddAppRow(Action<string> picked)
+    {
+        var row = Stack(Orientation.Horizontal,
+            new Border
+            {
+                Width = 30, Height = 30, CornerRadius = new CornerRadius(8), Background = Theme.Fill, Margin = new Thickness(0, 0, 14, 0),
+                Child = Glyph(GlyphPlus, Theme.Accent, 13),
+            },
+            T("Add another app or game", 14, Theme.SemiBold, Theme.Accent).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        return RowButton(row, () => { StartAdding(picked); Main.Refresh(Change.Body); })
+            .With(b => System.Windows.Automation.AutomationProperties.SetName(b, "Add another app or game"));
+    }
+
     // Apps used in the last week, plus any already chosen, each with a switch.
     protected UIElement AppSwitches(IEnumerable<string> chosen, bool sites, Action<string, bool> set, Func<string, string> what)
     {
+        if (Adding is { } adding) return adding.View();
         var on = new HashSet<string>(chosen, StringComparer.OrdinalIgnoreCase);
         var apps = Store.Week(Store.Today().AddDays(-6)).Apps.Select(a => a.App).ToList();
         foreach (var key in on)
-            if (!apps.Any(a => string.Equals(a.Key, key, StringComparison.OrdinalIgnoreCase)) && Store.FindApp(key) is { } extra) apps.Add(extra);
-        var list = Stack();
+            if (!apps.Any(a => string.Equals(a.Key, key, StringComparison.OrdinalIgnoreCase)) && Store.FindApp(key) is { } extra) apps.Insert(0, extra);
+        var list = Stack(AddAppRow(key => set(key, true)));
         foreach (var app in apps.Where(a => !Apps.AlwaysAllowed(a.Key) && (sites || !Sites.IsSite(a.Key))).Take(40))
         {
             var row = new Grid { Margin = new Thickness(10, 6, 10, 6) };
@@ -69,7 +92,7 @@ internal abstract class Page(MainWindow main)
             row.Children.Add(sw);
             list.Children.Add(row);
         }
-        if (list.Children.Count == 0) list.Children.Add(T("Apps you've used in the last week show up here.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10)));
+        if (list.Children.Count == 1) list.Children.Add(T("Apps you've used in the last week show up here.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10)));
         return list;
     }
 }
@@ -248,7 +271,7 @@ internal sealed class ActivityPage(MainWindow main) : Page(main)
         page.Children.Add(Card(Stack(
             Row(Stack(T(day.Unlocks.ToString(CultureInfo.CurrentCulture), 28, Theme.Bold), T(first, 13, Theme.Regular, Theme.Secondary))),
             Charts.Mini(day.UnlocksByHour, Theme.Accent).With(m => m.Margin = new Thickness(0, 14, 0, 0)),
-            Caption("Unlocking the PC, waking it up, or the screen turning back on each count once.").With(c => c.Margin = new Thickness(0, 10, 0, 0)))));
+            Caption("Turning the PC on, unlocking it, waking it up, or the screen turning back on each count once.").With(c => c.Margin = new Thickness(0, 10, 0, 0)))));
 
         var notes = Store.Notifications(_day);
         if (notes.Count > 0 || Native.IsPackaged)
@@ -361,6 +384,7 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
     bool _categories;          // which list to pick from
 
     public void Edit(string key) => _editing = key;
+    public void Add() => StartAdding(Edit);
 
     static readonly int[] Presets = [15, 30, 45, 60, 90, 120, 180];
 
@@ -376,7 +400,7 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
         var left = Stack(SectionLabel("Timers", 0));
         var right = _editing is { } key
             ? Stack(SectionLabel("Timer", 0), Card(Editor(key, timers.FirstOrDefault(t => string.Equals(t.AppKey, key, StringComparison.OrdinalIgnoreCase)))))
-            : Stack(SectionLabel("Add a timer", 0), Card(Picker(timers), 8));
+            : Stack(SectionLabel("Add a timer", 0), Card(Adding is { } adding ? adding.View() : Picker(timers), 8));
 
         var list = Stack();
         if (timers.Count == 0) list.Children.Add(T("No timers yet.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10, 8, 10, 8)));
@@ -442,6 +466,7 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
             list.Children.Add(Caption("A category's limit covers everything in it together. You can move an app to another category in Settings.").With(c => c.Margin = new Thickness(10, 8, 10, 8)));
             return list;
         }
+        list.Children.Add(AddAppRow(key => _editing = key));
         var apps = week.Apps.Where(a => !have.Contains(a.App.Key) && !Apps.AlwaysAllowed(a.App.Key)).ToList();
         if (apps.Count == 0) list.Children.Add(T("Apps you've used in the last week show up here.", 14, Theme.Regular, Theme.Secondary).With(t => t.Margin = new Thickness(10)));
         foreach (var a in apps.Take(30)) Add(a.App.Key, a.Seconds);

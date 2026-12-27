@@ -158,6 +158,15 @@ public sealed class Store : IDisposable
                 _db.Execute("PRAGMA user_version = 7");
             });
         }
+        if (version < 8)
+        {
+            _db.Transaction(() =>
+            {
+                // Games you added, by folder: every program in one counts as that game.
+                _db.Execute("CREATE TABLE IF NOT EXISTS app_folders (folder TEXT PRIMARY KEY COLLATE NOCASE, app INTEGER NOT NULL)");
+                _db.Execute("PRAGMA user_version = 8");
+            });
+        }
     }
 
     // ---------- notifications ----------
@@ -269,6 +278,31 @@ public sealed class Store : IDisposable
         return list;
     }
 
+    // Adds an app you may not have used yet, so it can have a timer. Returns the key it's kept under.
+    public string AddApp(string key, string name, bool game = false, string? folder = null)
+    {
+        if (folder is not null)
+        {
+            // If you've played it already, keep that history: use the program in the folder with the most time.
+            var known = new AppFolder(folder, "", "");
+            var played = _db.Query("SELECT a.key FROM apps a LEFT JOIN usage u ON u.app = a.id GROUP BY a.id ORDER BY TOTAL(u.seconds) DESC")
+                .Select(r => r.Text(0)).FirstOrDefault(known.Has);
+            key = AppFolders().FirstOrDefault(f => string.Equals(f.Folder, folder, StringComparison.OrdinalIgnoreCase))?.Key ?? played ?? key;
+        }
+        var app = App(key, name);
+        if (folder is not null) _db.Execute("INSERT INTO app_folders (folder, app) VALUES (?, ?) ON CONFLICT (folder) DO UPDATE SET app = excluded.app", folder, app.Id);
+        if (game && app.Category != Category.Games)
+        {
+            // Unless you've chosen a category for it yourself.
+            _db.Execute("UPDATE apps SET category = ? WHERE id = ? AND category IS NULL", (int)Category.Games, app.Id);
+            _appsByKey.Remove(key);
+        }
+        return key;
+    }
+
+    public List<AppFolder> AppFolders() =>
+        _db.Query("SELECT f.folder, a.key, a.name FROM app_folders f JOIN apps a ON a.id = f.app").Select(r => new AppFolder(r.Text(0), r.Text(1), Apps.DisplayName(r.Text(2)))).ToList();
+
     public void SetCategory(string key, Category? category)
     {
         var app = App(key);
@@ -291,6 +325,21 @@ public sealed class Store : IDisposable
             }
             foreach (var t in unlocks) _db.Execute("INSERT INTO unlocks (at) VALUES (?)", t.ToUnixTimeSeconds());
         });
+    }
+
+    // Signing in, which is how turning the PC on ends, happens before the tracker starts, so the tracker reports it here.
+    // Each one counts once, however often the tracker is started after it.
+    public bool RecordSignIn(DateTimeOffset at, DateTimeOffset now, bool atTheScreen = true)
+    {
+        var id = at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        if (Setting("signin.last") == id) return false;
+        SetSetting("signin.last", id);
+        // Locked straight after signing in, as after an update: unlocking it is what counts.
+        if (!atTheScreen || at > now.AddMinutes(1) || at < StartOf(DateOnly.FromDateTime(ToLocal(now)))) return false;
+        long t = at.ToUnixTimeSeconds();
+        if (_db.Scalar("SELECT COUNT(*) FROM unlocks WHERE at BETWEEN ? AND ?", t - 60, t + 60) > 0) return false;
+        _db.Execute("INSERT INTO unlocks (at) VALUES (?)", t);
+        return true;
     }
 
     // Time spent on websites, credited to the browser as well. It only counts towards the browser's timer.
@@ -353,7 +402,7 @@ public sealed class Store : IDisposable
         foreach (var r in _db.Query("SELECT minute, app, seconds FROM usage WHERE minute >= ? AND minute < ?", from, to))
         {
             long minute = r.Long(0), appId = r.Long(1), sec = r.Long(2);
-            if (!apps.TryGetValue(appId, out var app)) continue;
+            if (!apps.TryGetValue(appId, out var app) || Apps.IsWindowsShell(app.Key)) continue;
             int hour = ToLocal(DateTimeOffset.FromUnixTimeSeconds(minute * 60)).Hour;
             hours[hour, (int)app.Category] += sec;
             perApp[appId] = perApp.GetValueOrDefault(appId) + sec;
@@ -397,7 +446,7 @@ public sealed class Store : IDisposable
             long from = StartOf(day).ToUnixTimeSeconds() / 60, to = StartOf(day.AddDays(1)).ToUnixTimeSeconds() / 60;
             foreach (var r in _db.Query("SELECT app, SUM(seconds) FROM usage WHERE minute >= ? AND minute < ? GROUP BY app", from, to))
             {
-                if (!apps.TryGetValue(r.Long(0), out var app)) continue;
+                if (!apps.TryGetValue(r.Long(0), out var app) || Apps.IsWindowsShell(app.Key)) continue;
                 long sec = r.Long(1);
                 totals[d] += sec;
                 byCat[d, (int)app.Category] += sec;

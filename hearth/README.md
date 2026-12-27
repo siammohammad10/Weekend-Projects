@@ -18,9 +18,9 @@ Everything stays on the PC. Nothing is sent anywhere. (Before version 0.7 it was
 | --- | --- |
 | **Screen time** | Today's total, an hour-by-hour chart colored by category, and how it compares with your daily average. A week view with a bar per day and the average line. |
 | **Most used** | Every app with its icon, category and time, biggest first. |
-| **Unlocks** | How many times you came back to the PC: unlocking it, waking it, or the screen turning back on. |
+| **Unlocks** | How many times you came back to the PC: turning it on and signing in, unlocking it, waking it, or the screen turning back on. |
 | **Weekly report** | Last week next to the week before: your daily average, longest day, most used apps and what changed the most. A notification tells you when a new one is ready. |
-| **App timers** | A daily limit for any app or website, or for a whole category such as Games. It can be the same every day or different by day. Five minutes before it runs out you get a notification; then the app's window is covered until midnight, with **Ignore limit** if you need more time, like Screen Time on a Mac. |
+| **App timers** | A daily limit for any app or website, or for a whole category such as Games. It can be the same every day or different by day. Five minutes before it runs out you get a notification; then the app's window is covered until midnight, with **Ignore limit** if you need more time, like Screen Time on a Mac. You can pick any installed app or game, even one you haven't used yet. |
 | **Websites** | With the Chrome and Edge extension, sites count separately from the browser, and they can have timers too. |
 | **Downtime** | On a schedule, only the apps you allow work and everything else is paused. |
 | **Bedtime** | On a schedule, the whole screen turns gray. |
@@ -176,11 +176,13 @@ The [GitHub workflow](../.github/workflows/hearth.yml) does all of this on every
 
 Checked on GitHub's Windows machine, on every change:
 
-- 44 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks), timers, category limits, limits by day, downtime, the weekly report, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
+- 49 tests of the counting rules (idle time, sleep gaps, locking, video, minute boundaries, unlocks, signing in), timers, finding installed games, category limits, limits by day, downtime, the weekly report, Focus mode, bedtime windows across midnight, daylight saving days, site names, the browser host's messages, the store IDs, notification counts, the widget's cards, the database, and updating from older versions.
 - The tracker builds with Native AOT (1.7 MB), runs, creates its database, registers the browser host, answers a message the way Chrome sends it, and quits when asked.
 - The dashboard draws every page, in light and dark, in a small window and a 1920-wide one. The real window is also clicked through, including faster than the pages can move, with real mouse clicks too, to check that every transition finishes.
 - A timer on a real Notepad window: the cover comes up when the time is up, sits exactly on the window, follows it when it moves, takes the keyboard, and lets another app sit on top. OK, Close, Ignore limit and One more minute do what they say, and opening Notepad again covers it at once. A category limit counts time from another app in it, downtime covers Notepad but not an app that's allowed, and stopping the tracker takes the cover away and leaves Notepad open.
 - On a real desktop: the times come out within a second or two of what they should be, the tracker's memory and handles stay flat while switching apps, Focus mode covers two apps at once, a used-up timer ends at midnight, bedtime turns the screen gray and quitting brings the color back, Windows receives the 5-minute, downtime and weekly report notifications, clicking them opens the right page, and a damaged history file is set aside instead of stopping the app.
+- A stand-in for a Steam game that has never been played: it's found, searched for, given a timer by clicking through the dashboard, and covered when its time is up, also when a different program in its folder is running. Epic, Riot and the other stores are only tested with sample files, and Hearth hasn't been tried with a real game yet.
+- Signing in counts as one unlock, however often the tracker starts.
 - Over 1,700 random clicks through the dashboard, with a normal history, none, and over a year of heavy use, and in English, Bangla, German and Arabic.
 - Updating from 0.7.0 and 0.10.0 with the dashboard, the tracker and a browser running keeps the history, timers and settings.
 - The real extension in Chromium on Windows, with the real tracker: the site is counted and then covered.

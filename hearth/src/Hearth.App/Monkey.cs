@@ -16,7 +16,7 @@ namespace Hearth.App;
 internal static class Monkey
 {
     // These open something outside the app.
-    static readonly HashSet<string> Skip = ["Open folder", "Open the extension folder", "Allow"];
+    static readonly HashSet<string> Skip = ["Open folder", "Open the extension folder", "Allow", "Choose a program file"];
 
     public static int Run(Application app, MainWindow main, string spec)
     {

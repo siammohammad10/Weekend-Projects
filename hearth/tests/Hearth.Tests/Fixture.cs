@@ -43,6 +43,12 @@ static class Fixture
             case "focus": foreach (var key in rest) store.SetFocusApp(key, true); store.SetFocus(true); break;
             case "downtime-soon": store.SetDowntime(true, new TimeWindow(now.AddMinutes(4), now.AddHours(2), Days.Every)); break;
             case "timer": store.SetTimer(rest[0], int.Parse(rest[1])); break;
+            // A game known by its folder, with a 1-minute limit that's nearly used up.
+            case "game":
+                var gameKey = store.AddApp(rest[0], rest[1], game: true, folder: rest[2]);
+                store.SetTimer(gameKey, 1);
+                store.Record([new MinuteUsage(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60, gameKey, rest[1], 48)], []);
+                break;
             case "setting": store.SetSetting(rest[0], rest[1]); break;
             default: return 2;
         }

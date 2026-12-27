@@ -56,6 +56,13 @@ internal static class Program
             }
         }
 
+        // CI only: writes down every app and game the "Add another app" list would show.
+        if (args is ["--installed", var listFile])
+        {
+            File.WriteAllLines(listFile, Installed.Find().Select(a => $"{(a.Game ? "game" : "app")}|{a.Name}|{a.From}|{a.Folder ?? a.Key}|{Installed.KeyOf(a)}"));
+            return 0;
+        }
+
         Theme.Load(theme is null ? null : theme == "dark");
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         if (render is null && tour is null && monkey is null) KeepRunning(app);
@@ -139,6 +146,7 @@ internal static class Program
         }
         // An editor that's open on a timer with a different limit each day.
         if (page == "editor") main.ShowTimers(store.Timers().First(t => t.ByDay is not null && !Categories.IsKey(t.AppKey)).AppKey);
+        else if (page == "add") main.ShowAddTimer();
         else if (page is not null) main.ShowPage(page);
         if (date is not null) main.ShowDay(DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture));
         var content = (FrameworkElement)main.Content;

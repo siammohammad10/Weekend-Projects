@@ -81,6 +81,7 @@ internal sealed class Cover
         // The time used only changes when the tracker saves, so there's no need to add it up four times a second.
         long version = _store.DataVersion;
         var today = _store.Today();
+        if (version != _version) Hearth.Tracker.Foreground.Folders = _store.AppFolders();
         if (version != _version || today != _today || now - _usedAt > 5_000) { _used.Clear(); (_version, _today, _usedAt) = (version, today, now); }
         long Used(string k) => _used.TryGetValue(k, out var s) ? s : _used[k] = _store.UsedSeconds(k, today);
         var why = _store.Rules().Check(_key, _store.CategoryOf(_key), Used, DateTimeOffset.UtcNow, _store.Now());

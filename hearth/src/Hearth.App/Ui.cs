@@ -320,6 +320,23 @@ internal static class Ui
         app.Resources[typeof(ScrollBar)] = style;
     }
 
+    // A search box, with a hint while it's empty.
+    public static Grid SearchBox(string hint, string text, Action<string> changed)
+    {
+        var label = T(hint, 14, Theme.Regular, Theme.Secondary).With(t => { t.Margin = new Thickness(14, 0, 14, 0); t.VerticalAlignment = VerticalAlignment.Center; t.IsHitTestVisible = false; });
+        label.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var box = new TextBox
+        {
+            Text = text, FontFamily = Theme.Font, FontSize = 14, Foreground = Theme.Text, CaretBrush = Theme.Text, Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0), Padding = new Thickness(10, 0, 10, 0), VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 80,
+            FocusVisualStyle = null,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(box, hint);
+        box.TextChanged += (_, _) => { label.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; changed(box.Text); };
+        box.Loaded += (_, _) => { box.Focus(); box.CaretIndex = box.Text.Length; };
+        return new Grid { Height = 36, Children = { new Border { Background = Theme.Fill, CornerRadius = new CornerRadius(ButtonRadius) }, label, box } };
+    }
+
     // ---------- icons drawn as paths ----------
 
     public static Path Glyph(string data, Brush color, double size = 18) => new()
@@ -338,6 +355,7 @@ internal static class Ui
 
     public const string GlyphActivity = "M3,20 L3,13 M8,20 L8,8 M13,20 L13,11 M18,20 L18,4";
     public const string GlyphTimer = "M6,3 L18,3 M6,21 L18,21 M7,3 C7,9 12,10 12,12 C12,14 7,15 7,21 M17,3 C17,9 12,10 12,12 C12,14 17,15 17,21";
+    public const string GlyphPlus = "M12,4 L12,20 M4,12 L20,12";
     public const string GlyphMoon = "M20,14.5 A8.5,8.5 0 1 1 9.5,4 A7,7 0 0 0 20,14.5 Z";
     public const string GlyphClock = "M12,3 A9,9 0 1 1 11.99,3 Z M12,7.5 L12,12 L15.2,14";
     public const string GlyphCategory = "M4,4 L10,4 L10,10 L4,10 Z M14,4 L20,4 L20,10 L14,10 Z M4,14 L10,14 L10,20 L4,20 Z M14,14 L20,14 L20,20 L14,20 Z";

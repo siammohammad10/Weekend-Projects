@@ -194,6 +194,25 @@ internal static unsafe partial class Win32
     [LibraryImport("wtsapi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool WTSRegisterSessionNotification(IntPtr hwnd, uint flags);
+    [LibraryImport("wtsapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool WTSQuerySessionInformationW(IntPtr server, uint session, int what, out IntPtr buffer, out uint bytes);
+    [LibraryImport("wtsapi32.dll")]
+    private static partial void WTSFreeMemory(IntPtr memory);
+
+    // When the person using this PC signed in: after turning it on, restarting it or signing out.
+    public static DateTimeOffset? SignedInAt()
+    {
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, uint.MaxValue /* this session */, 24 /* WTSSessionInfo */, out var info, out uint bytes)) return null;
+        try
+        {
+            // WTSINFOW ends with five times; the fourth is when you signed in.
+            if (bytes < 216) return null;
+            long at = *(long*)(info + 200);
+            return at > 0 ? DateTimeOffset.FromFileTime(at).ToUniversalTime() : null;
+        }
+        finally { WTSFreeMemory(info); }
+    }
     [LibraryImport("powrprof.dll")]
     public static partial int CallNtPowerInformation(int level, IntPtr input, uint inputLength, out uint output, uint outputLength);
 

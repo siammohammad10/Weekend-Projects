@@ -1,5 +1,13 @@
 A pre-release. It has been installed on one Windows PC so far. GitHub's Windows machine builds it and now tests it much harder: it checks the times, pauses real apps, crosses midnight, updates from older versions with everything running, and makes over 1,700 random clicks. Store apps, games, two displays, and sleep and lock still need trying on a real PC.
 
+New in 0.11.0:
+- **Add another app or game.** App timers, Downtime and Focus mode now have a list of what's installed on your PC, with a search box, so you can choose a game before you've played it. It finds the Start menu's apps and games from Steam, Epic, Riot, GOG, Ubisoft, EA and Xbox, plus Roblox and Minecraft. For anything else, choose its program file.
+- A game from one of those stores counts as one app under its own name, even if it has a separate launcher or its update moves it to a new folder.
+
+Fixed in 0.11.0:
+- Turning the PC on and signing in didn't count as an unlock. It does now, once each time.
+- The Start menu and Windows search showed up as apps.
+
 Fixed in 0.10.1:
 - Opening Hearth didn't start the tracker if it wasn't running, so nothing was counted until the next sign-in.
 - Turning **Start with Windows** off and on again in Settings saved a path that doesn't exist, so Hearth wouldn't start with Windows. Starting the tracker repairs it.
@@ -22,10 +30,10 @@ New in 0.10.0:
 
 Fixed: quitting Hearth from the tray while an app was covered minimized that app.
 
-**Simplest install:** download `Hearth-0.10.1-Setup.exe` and run it. It installs over the old version and keeps your history and timers. Windows may say "Windows protected your PC" because the app isn't signed by a known publisher yet: click **More info**, then **Run anyway**.
+**Simplest install:** download `Hearth-0.11.0-Setup.exe` and run it. It installs over the old version and keeps your history and timers. Windows may say "Windows protected your PC" because the app isn't signed by a known publisher yet: click **More info**, then **Run anyway**.
 
-**With the widget and notification counts:** unzip `Hearth-0.10.1-msix.zip` and run `Install.ps1` with PowerShell. It asks once for administrator rights to trust the test certificate.
+**With the widget and notification counts:** unzip `Hearth-0.11.0-msix.zip` and run `Install.ps1` with PowerShell. It asks once for administrator rights to trust the test certificate.
 
-**Websites:** the extension (`Hearth-extension-0.10.1.zip` is the upload for the Chrome Web Store and Edge Add-ons). Until it's in the stores, add it with Developer mode; see "Counting websites" in the README. If you already added it, click its reload button on the extensions page to get the new version.
+**Websites:** the extension (`Hearth-extension-0.11.0.zip` is the upload for the Chrome Web Store and Edge Add-ons). Until it's in the stores, add it with Developer mode; see "Counting websites" in the README. If you already added it, click its reload button on the extensions page to get the new version.
 
 Needs Windows 10 or 11, 64-bit; the widget needs Windows 11. Your usage stays in `%LOCALAPPDATA%\Hearth` and is never sent anywhere.

@@ -97,6 +97,68 @@ Check 'the times are right' {
   "30 s and 30 s came out as $na s and $nb s"
 }
 
+Check 'turning the PC on counts as an unlock, once' {
+  $db = NewDb
+  function Unlocks { [int]((dotnet $TestDll --dump $db | Where-Object { $_ -like 'unlocks|*' }) -split '\|')[1] }
+  (Track $db 4).WaitForExit(20000) | Out-Null; $first = Unlocks
+  (Track $db 4).WaitForExit(20000) | Out-Null; $second = Unlocks
+  # This machine signed in a few minutes ago. Just after midnight that can be yesterday.
+  if ($first -ne 1 -and [DateTime]::UtcNow.Hour -gt 0) { throw "counted $first" }
+  if ($second -ne $first) { throw "counted it again: $first, then $second" }
+  "$first, and still $second after starting the tracker again"
+}
+
+Check 'a game nobody has played yet can be found, added and paused' {
+  # A stand-in for a Steam game: two copies of Character Map in a folder that Steam's files point to.
+  $steam = 'C:\HearthTestSteam'; $game = "$steam\steamapps\common\Test Rocket"
+  New-Item -ItemType Directory -Force "$game\bin\en-US", "$game\en-US" | Out-Null
+  Copy-Item C:\Windows\System32\charmap.exe "$game\bin\rocket.exe"; Copy-Item C:\Windows\System32\charmap.exe "$game\launcher.exe"
+  $mui = Get-ChildItem C:\Windows\System32\en-US\charmap.exe.mui -ErrorAction SilentlyContinue
+  if ($mui) { Copy-Item $mui "$game\bin\en-US\rocket.exe.mui"; Copy-Item $mui "$game\en-US\launcher.exe.mui" }
+  Set-Content "$steam\steamapps\appmanifest_99.acf" '"AppState" { "appid" "99" "name" "Test Rocket" "installdir" "Test Rocket" }'
+  New-Item -Force 'HKCU:\Software\Valve\Steam' | Out-Null
+  Set-ItemProperty 'HKCU:\Software\Valve\Steam' SteamPath 'c:/HearthTestSteam'
+  $list = Join-Path ([IO.Path]::GetTempPath()) 'installed.txt'
+  Start-Process $dashboard -ArgumentList '--installed', $list -Wait
+  $all = @(Get-Content $list)
+  $all | Select-Object -First 60 | ForEach-Object { Write-Host "   $_" }
+  if (-not ($all -like 'game|Test Rocket|Steam|*\bin\rocket.exe')) { throw 'the game was not found' }
+  if (-not ($all -like 'app|Google Chrome|*chrome.exe')) { throw 'Chrome was not found in the Start menu' }
+
+  # Add it the way a person does: open the list, search, click it, add the timer.
+  $db = NewDb
+  $d = Start-Process $dashboard -ArgumentList '--db', $db, '--page', 'timers' -PassThru
+  Wait 'the dashboard' 20 { [S]::Find('Hearth') -ne 0 }
+  $board = [Windows.Automation.AutomationElement]::FromHandle([S]::Find('Hearth'))
+  function Part($name) { $board.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)) }
+  function Push($name) { Wait $name 20 { $null -ne (Part $name) }; (Part $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 700 }
+  Push 'Add another app or game'
+  Wait 'the list of apps' 40 { $null -ne (Part 'Test Rocket') -or $null -ne (Part 'Google Chrome') }
+  Shot 'add-app'
+  $edit = $board.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))
+  $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('rock')
+  Start-Sleep -Milliseconds 500; Shot 'add-app-search'
+  if ($null -ne (Part 'Google Chrome')) { throw 'the search did not narrow the list' }
+  Push 'Test Rocket'; Shot 'add-app-timer'
+  Push 'Add timer'; Start-Sleep 1; Shot 'add-app-done'
+  $timer = dotnet $TestDll --dump $db | Where-Object { $_ -like 'timer|*' }
+  if ($timer -notlike '*rocket.exe|60|0') { throw "the timer is '$timer'" }
+  Reset-Programs
+
+  # Another program in the game's folder counts as the game, and gets covered when the time is up.
+  $db = NewDb
+  Test-Data --set $db game "$game\bin\rocket.exe" 'Test Rocket' $game
+  $l = Start-Process "$game\launcher.exe" -PassThru
+  Wait 'the launcher' 15 { $l.Refresh(); $l.MainWindowHandle -ne 0 }
+  $t = Track $db 60
+  [S]::Front($l.MainWindowHandle)
+  Wait 'the cover' 30 { [S]::Find('Test Rocket is paused') -ne 0 }
+  Start-Sleep 1; Shot 'game-paused'
+  Stop-Process -Id $l.Id -Force
+  Remove-Item 'HKCU:\Software\Valve\Steam' -Recurse -Force
+  "$($all.Count) apps and games listed"
+}
+
 Check 'the tracker does not grow or leak' {
   $db = NewDb
   $a = Open notepad.exe 20; $b = Open charmap.exe 480

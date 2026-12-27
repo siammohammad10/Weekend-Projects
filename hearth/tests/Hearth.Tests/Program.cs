@@ -748,6 +748,85 @@ Test("reads the extension's store IDs and allows them", () =>
     if (File.Exists(real)) { NativeHost.StoreIds.Load(real); using var _ = System.Text.Json.JsonDocument.Parse(File.ReadAllText(real)); }
 });
 
+// ---------- signing in, and apps you haven't used yet ----------
+
+Store NewStore(out string path) { path = Path.Combine(Path.GetTempPath(), $"new-{Guid.NewGuid():N}.db"); return new Store(path, TimeZoneInfo.Utc); }
+
+Test("counts turning the PC on once", () =>
+{
+    var now = new DateTimeOffset(2026, 12, 27, 19, 0, 0, TimeSpan.Zero);
+    using (var store = NewStore(out var path))
+    {
+        var day = new DateOnly(2026, 12, 27);
+        True(store.RecordSignIn(now.AddMinutes(-20), now), "the sign-in counts");
+        True(!store.RecordSignIn(now.AddMinutes(-20), now), "starting the tracker again doesn't count it again");
+        Eq(1, store.Day(day).Unlocks, "unlocks");
+        Eq(18, store.Day(day).FirstUnlock!.Value.Hour, "first unlock");
+        True(!store.RecordSignIn(now.AddDays(-1), now), "one from yesterday is too old");
+        True(!store.RecordSignIn(now.AddMinutes(-5), now, atTheScreen: false), "still locked");
+        store.Record([], [now.AddMinutes(-1)]);
+        True(!store.RecordSignIn(now.AddMinutes(-1).AddSeconds(-20), now), "already counted as an unlock");
+        Eq(2, store.Day(day).Unlocks, "unlocks at the end");
+    }
+});
+
+Test("a game's folder counts as one app and keeps its history", () =>
+{
+    const string folder = @"D:\SteamLibrary\steamapps\common\Test Rocket";
+    using var store = NewStore(out _);
+    store.Record([new MinuteUsage(100, folder + @"\bin\game.exe", "game", 60), new MinuteUsage(101, folder + @"\launcher.exe", "Launcher", 5)], []);
+    var key = store.AddApp(folder + @"\Test Rocket.exe", "Test Rocket", true, folder);
+    Eq(folder + @"\bin\game.exe", key, "the program already played");
+    Eq("Test Rocket", store.FindApp(key)!.Name, "name");
+    Eq(Category.Games, store.CategoryOf(key), "category");
+    Eq(key, store.AddApp(folder + @"\other.exe", "Test Rocket", true, folder), "adding it again");
+    var f = store.AppFolders().Single();
+    True(f.Has(folder.ToUpperInvariant() + @"\x\y.exe") && !f.Has(folder + @" 2\game.exe") && !f.Has(folder), "what's in the folder");
+    store.SetCategory(key, Category.Education);
+    store.AddApp(key, "Test Rocket", true, folder);
+    Eq(Category.Education, store.CategoryOf(key), "a category you chose stays");
+    // An app that has never been used can have a timer too.
+    var other = store.AddApp(@"C:\Apps\new.exe", "New");
+    store.SetTimer(other, 45);
+    Eq("New", store.LimitName(store.Timers().Single().AppKey), "a timer on an unused app");
+});
+
+Test("reads what game stores have installed", () =>
+{
+    var libs = GameFiles.SteamLibraries("\"libraryfolders\"\n{\n \"0\"\n {\n  \"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n \"label\" \"\"\n }\n \"1\" { \"path\" \"D:\\\\SteamLibrary\" }\n}");
+    Eq(@"C:\Program Files (x86)\Steam|D:\SteamLibrary", string.Join('|', libs), "libraries");
+    Eq(("Counter-Strike 2", "Counter-Strike Global Offensive"), GameFiles.SteamGame("\"AppState\" { \"appid\" \"730\" \"name\"\t\t\"Counter-Strike 2\"\n \"installdir\"\t\t\"Counter-Strike Global Offensive\" }")!.Value, "a game");
+    True(GameFiles.SteamGame("\"name\" \"Steamworks Common Redistributables\" \"installdir\" \"Steamworks Shared\"") is null, "not a game");
+    True(GameFiles.SteamGame("half a fi") is null, "a broken file");
+    var epic = GameFiles.EpicGame("""{"AppName":"Sugar","MainGameAppName":"Sugar","DisplayName":"Rocket League","InstallLocation":"C:\\Games\\rocketleague","LaunchExecutable":"Binaries/Win64/RocketLeague.exe","AppCategories":["public","games","applications"]}""")!;
+    Eq(@"Rocket League|C:\Games\rocketleague|C:\Games\rocketleague\Binaries\Win64\RocketLeague.exe", $"{epic.Name}|{epic.Folder}|{epic.Icon}", "Epic");
+    True(GameFiles.EpicGame("""{"AppName":"AddOn","MainGameAppName":"Sugar","DisplayName":"Add-on","InstallLocation":"C:\\Games\\x"}""") is null, "an add-on");
+    True(GameFiles.EpicGame("not json") is null, "a broken Epic file");
+    Eq(@"C:\Riot Games\VALORANT\live", GameFiles.RiotFolder("a: 1\nproduct_install_full_path: \"C:/Riot Games/VALORANT/live\"\nproduct_install_root: \"C:/Riot Games\"\n"), "Riot");
+});
+
+Test("picks a game's own program", () =>
+{
+    string? Main(string name, params (string, long)[] files) => GameFiles.MainProgram(files, name);
+    Eq(@"g\bin\cs2.exe", Main("Counter-Strike 2", (@"g\bin\cs2.exe", 4_000), (@"g\UnityCrashHandler64.exe", 9_000), (@"g\unins000.exe", 8_000)), "the biggest that isn't a helper");
+    Eq(@"g\Hades.exe", Main("Hades", (@"g\Hades.exe", 10), (@"g\engine.exe", 9_000)), "one with the game's name");
+    Eq(@"g\bin\rocket.exe", Main("Test Rocket", (@"g\launcher.exe", 50), (@"g\bin\rocket.exe", 50)), "the game before its launcher");
+    Eq(@"g\setup.exe", Main("Odd", (@"g\setup.exe", 10)), "only a helper");
+    Eq<string?>(null, Main("Empty"), "nothing there");
+});
+
+Test("the Start menu and search are part of Windows", () =>
+{
+    foreach (var key in new[] { "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy!App", "MicrosoftWindows.Client.CBS_cw5n1h2txyewy!CortanaUI", "Microsoft.Windows.Search_cw5n1h2txyewy!CortanaUI", @"C:\Windows\SystemApps\x\SearchHost.exe" })
+        True(Apps.IsWindowsShell(key) && Apps.AlwaysAllowed(key), key);
+    True(Apps.AlwaysAllowed("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"), "Settings is never paused");
+    True(!Apps.IsWindowsShell("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "Spotify is an app");
+    using var store = NewStore(out _);
+    long minute = store.StartOf(store.Today()).ToUnixTimeSeconds() / 60;
+    store.Record([new MinuteUsage(minute, "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy!App", "Windows Start Experience Host", 20), new MinuteUsage(minute, @"C:\Apps\a.exe", "A", 30)], []);
+    Eq("A", store.Day(store.Today()).Apps.Single().App.Name, "older ones aren't listed either");
+});
+
 // ---------- run ----------
 
 int failed = 0;

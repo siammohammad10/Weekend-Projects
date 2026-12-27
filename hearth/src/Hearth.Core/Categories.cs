@@ -146,13 +146,22 @@ public static class Apps
         "credentialuibroker", "pickerhost", "openwith", "smartscreen", "msiexec", "useraccountcontrolsettings", "sihost", "securityhealthsystray", "sechealthui",
     };
 
-    public static bool IsWindowsShell(string appKey) => Shell.Contains(FileStem(appKey));
+    // The same parts of Windows by their package's name, which is what the Start menu and search go by.
+    static readonly string[] ShellPackages =
+    [
+        "Microsoft.Windows.StartMenuExperienceHost_", "Microsoft.Windows.ShellExperienceHost_", "Microsoft.Windows.Search_", "Microsoft.Windows.Cortana_",
+        "MicrosoftWindows.Client.CBS_", "MicrosoftWindows.Client.Core_", "MicrosoftWindows.Client.WebExperience_", "Microsoft.LockApp_",
+    ];
+    static readonly string[] AllowedPackages = ["windows.immersivecontrolpanel_", "Microsoft.SecHealthUI_", "Microsoft.CredDialogHost_"];
+    static bool InPackage(string appKey, string[] packages) => appKey.Contains('!') && packages.Any(p => appKey.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsWindowsShell(string appKey) => Shell.Contains(FileStem(appKey)) || InPackage(appKey, ShellPackages);
 
     // Programs that are never paused by a timer or Focus mode, so you can always fix a mistake.
     public static bool AlwaysAllowed(string appKey)
     {
         var stem = FileStem(appKey);
-        return IsWindowsShell(appKey) || Prompts.Contains(stem)
+        return IsWindowsShell(appKey) || Prompts.Contains(stem) || InPackage(appKey, AllowedPackages)
             || stem.Equals("explorer", StringComparison.OrdinalIgnoreCase)
             || stem.Equals("taskmgr", StringComparison.OrdinalIgnoreCase)
             || stem.Equals("systemsettings", StringComparison.OrdinalIgnoreCase)
