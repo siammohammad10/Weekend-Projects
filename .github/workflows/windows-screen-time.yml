@@ -147,7 +147,8 @@ jobs:
       - name: Install with store IDs and check the browser entries
         run: |
           $setup = Join-Path $env:RUNNER_TEMP 'test-store-ids.exe'
-          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=browserext' -PassThru
+          $log = Join-Path $env:RUNNER_TEMP 'setup-store.log'
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=browserext', "/LOG=$log" -PassThru
           $p.WaitForExit()
           if ($p.ExitCode -ne 0) { throw "Setup failed with code $($p.ExitCode)" }
           Start-Sleep -Seconds 3
@@ -162,7 +163,7 @@ jobs:
             $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).update_url
             if ($v -eq $checks[$k]) { "ok    $k" } else { "FAIL  $k ($v)"; $bad++ }
           }
-          if ($bad) { throw "$bad browser entries are missing" }
+          if ($bad) { Get-Content $log | Select-String -Pattern 'reg import|browser entries|Task|Error' ; throw "$bad browser entries are missing" }
           "The installer offered the extension to Chrome and Edge, for this user and for the PC"
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Windows Screen Time'
           & (Join-Path $app 'ScreenTime.Tracker.exe') --quit

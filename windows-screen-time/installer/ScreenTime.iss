@@ -105,13 +105,21 @@ begin
     Reg := Reg + '[-HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}]' + #13#10 + #13#10;
 #endif
   Path := ExpandConstant('{tmp}\screentime-browsers.reg');
-  if SaveStringToFile(Path, Reg, False) then
-    ShellExec('runas', ExpandConstant('{sys}\reg.exe'), 'import "' + Path + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not SaveStringToFile(Path, Reg, False) then
+    Log('Could not write ' + Path)
+  else if ShellExec('runas', ExpandConstant('{sys}\reg.exe'), 'import "' + Path + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log('reg import finished with code ' + IntToStr(Code))
+  else
+    Log('reg import did not start: ' + SysErrorMessage(Code));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if (CurStep = ssPostInstall) and WizardIsTaskSelected('browserext') then ApplyMachineKeys(True);
+  if CurStep = ssPostInstall then
+  begin
+    if WizardIsTaskSelected('browserext') then ApplyMachineKeys(True)
+    else Log('Not adding the browser entries for everyone: the task is off');
+  end;
 end;
 
 function HasMachineKeys(): Boolean;
