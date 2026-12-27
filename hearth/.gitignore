@@ -6,3 +6,4 @@ renders/
 *.db-wal
 *.db-shm
 dist/
+older/

@@ -205,6 +205,16 @@ jobs:
           foreach ($k in $checks.Keys) { if (Test-Path $k) { throw "Uninstall left $k" } }
           "Uninstalling removed them again"
 
+      - uses: actions/cache@v4
+        if: success() || failure()
+        with:
+          path: hearth/older
+          key: hearth-older-${{ hashFiles('hearth/tests/system/older.ps1') }}
+
+      - name: Build the older versions, if they aren't in the cache
+        if: success() || failure()
+        run: ./tests/system/older.ps1
+
       - name: Update from older versions
         if: success() || failure()
         run: ./tests/system/update.ps1 -Setup "dist/Hearth-$env:VERSION-Setup.exe"

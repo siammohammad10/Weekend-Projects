@@ -1,6 +1,6 @@
 # Updates an older release to this one, the way a person would, with everything running: an open dashboard, the
 # tracker, and a browser that keeps starting the tracker for the extension. History and settings have to survive.
-param([string]$Setup, [string[]]$From = @('0.7.0', '0.10.0'), [string]$TestDll = 'tests/Hearth.Tests/bin/Release/net10.0/Hearth.Tests.dll')
+param([string]$Setup, [string[]]$From = @('0.7.0', '0.10.0'), [string]$Older = 'older', [string]$TestDll = 'tests/Hearth.Tests/bin/Release/net10.0/Hearth.Tests.dll')
 $ErrorActionPreference = 'Stop'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\Hearth'
 $db = Join-Path $env:LOCALAPPDATA 'Hearth\usage.db'
@@ -15,9 +15,7 @@ foreach ($v in $From) {
   Get-Process Hearth, Hearth.Tracker -ErrorAction SilentlyContinue | Stop-Process -Force
   Start-Sleep 1
   Remove-Item (Split-Path $db) -Recurse -Force -ErrorAction SilentlyContinue
-  $old = Join-Path $env:RUNNER_TEMP "Hearth-$v-Setup.exe"
-  Invoke-WebRequest "https://github.com/siammohammad10/Weekend-Projects/releases/download/hearth-v$v/Hearth-$v-Setup.exe" -OutFile $old
-  Install $old
+  Install (Resolve-Path "$Older/Hearth-$v-Setup.exe").Path
   Start-Sleep 4
   & (Join-Path $app 'Hearth.Tracker.exe') --quit; Start-Sleep 2
   # A day of use, a timer and a setting that the update has to keep.
