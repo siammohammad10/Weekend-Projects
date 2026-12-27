@@ -85,7 +85,8 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM ScreenTime.exe /F"; Flags: runh
 #if HasStoreIds
 // Chrome and Edge read store extensions to offer from this part of the registry, which needs administrator rights.
 // The tracker also adds them for the current user without asking; this covers every user and is the documented place.
-// The entries go in a .reg file that one elevated "reg import" applies, so Windows asks only once.
+// The entries go in a .reg file that one elevated "reg import" applies, so Windows asks only once. Chrome and Edge
+// read the 32-bit view of the key (Wow6432Node on 64-bit Windows), and /reg:32 writes there whichever reg.exe runs.
 procedure ApplyMachineKeys(Add: Boolean);
 var
   Reg, Path: String;
@@ -95,20 +96,20 @@ begin
   Reg := 'REGEDIT4' + #13#10 + #13#10;
 #if ChromeId != ""
   if Add then
-    Reg := Reg + '[HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}]' + #13#10 + '"update_url"="https://clients2.google.com/service/update2/crx"' + #13#10 + #13#10
+    Reg := Reg + '[HKEY_LOCAL_MACHINE\SOFTWARE\Google\Chrome\Extensions\{#ChromeId}]' + #13#10 + '"update_url"="https://clients2.google.com/service/update2/crx"' + #13#10 + #13#10
   else
-    Reg := Reg + '[-HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}]' + #13#10 + #13#10;
+    Reg := Reg + '[-HKEY_LOCAL_MACHINE\SOFTWARE\Google\Chrome\Extensions\{#ChromeId}]' + #13#10 + #13#10;
 #endif
 #if EdgeId != ""
   if Add then
-    Reg := Reg + '[HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}]' + #13#10 + '"update_url"="https://edge.microsoft.com/extensionwebstorebase/v1/crx"' + #13#10 + #13#10
+    Reg := Reg + '[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Edge\Extensions\{#EdgeId}]' + #13#10 + '"update_url"="https://edge.microsoft.com/extensionwebstorebase/v1/crx"' + #13#10 + #13#10
   else
-    Reg := Reg + '[-HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}]' + #13#10 + #13#10;
+    Reg := Reg + '[-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Edge\Extensions\{#EdgeId}]' + #13#10 + #13#10;
 #endif
   Path := ExpandConstant('{tmp}\screentime-browsers.reg');
   if not SaveStringToFile(Path, Reg, False) then
     Log('Could not write ' + Path)
-  else if ShellExec('runas', ExpandConstant('{sys}\reg.exe'), 'import "' + Path + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+  else if ShellExec('runas', ExpandConstant('{sys}\reg.exe'), 'import "' + Path + '" /reg:32', '', SW_HIDE, ewWaitUntilTerminated, Code) then
     Log('reg import finished with code ' + IntToStr(Code))
   else
     Log('reg import did not start: ' + SysErrorMessage(Code));
