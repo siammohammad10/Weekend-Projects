@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- The tests use no packages; skipping the audit lets them build without nuget.org. -->
+    <NuGetAudit>false</NuGetAudit>
+    <Version>0.1.0</Version>
+    <Authors>Mohammad Siam</Authors>
+    <Product>Hearth</Product>
+  </PropertyGroup>
+</Project>
