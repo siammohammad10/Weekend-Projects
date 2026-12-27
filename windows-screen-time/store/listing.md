@@ -48,6 +48,6 @@ https://siammohammad10.github.io/Weekend-Projects/windows-screen-time/privacy.ht
 
 ## Images
 
-- Icon: `extension/icons/128.png`
+- Icon: `extension/icons/128.png` (Chrome), `store/logo-300.png` (Edge's 300 × 300 logo)
 - Screenshots (1280 × 800, real captures of the extension's paused page): `store/paused-timer.png`, `store/paused-focus.png`
 - Small promo tile (440 × 280): `store/promo-440x280.png`
