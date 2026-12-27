@@ -30,7 +30,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'snake' }
           dotnet build tests/Hearth.Tests -c Release
           if ($LASTEXITCODE) { throw 'tests' }
+      - name: Probe
+        run: ./film/probe.ps1
       - name: Film
+        if: ${{ !contains(github.event.head_commit.message, 'probe') }}
         run: |
           # The PC's clock reads as Saturday evening, 9:40 PM, so the sample week is complete.
           $now = [DateTime]::UtcNow
