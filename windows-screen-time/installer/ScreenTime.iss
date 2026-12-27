@@ -85,32 +85,33 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM ScreenTime.exe /F"; Flags: runh
 #if HasStoreIds
 // Chrome and Edge read store extensions to offer from this part of the registry, which needs administrator rights.
 // The tracker also adds them for the current user without asking; this covers every user and is the documented place.
-function StoreKeysCommand(Add: Boolean): String;
+// The entries go in a .reg file that one elevated "reg import" applies, so Windows asks only once.
+procedure ApplyMachineKeys(Add: Boolean);
 var
-  Cmd: String;
+  Reg, Path: String;
+  Code: Integer;
 begin
-  Cmd := '';
+  Reg := 'Windows Registry Editor Version 5.00' + #13#10 + #13#10;
 #if ChromeId != ""
   if Add then
-    Cmd := Cmd + 'reg add "HKLM\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}" /v update_url /t REG_SZ /d "https://clients2.google.com/service/update2/crx" /f & '
+    Reg := Reg + '[HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}]' + #13#10 + '"update_url"="https://clients2.google.com/service/update2/crx"' + #13#10 + #13#10
   else
-    Cmd := Cmd + 'reg delete "HKLM\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}" /f & ';
+    Reg := Reg + '[-HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\{#ChromeId}]' + #13#10 + #13#10;
 #endif
 #if EdgeId != ""
   if Add then
-    Cmd := Cmd + 'reg add "HKLM\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}" /v update_url /t REG_SZ /d "https://edge.microsoft.com/extensionwebstorebase/v1/crx" /f & '
+    Reg := Reg + '[HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}]' + #13#10 + '"update_url"="https://edge.microsoft.com/extensionwebstorebase/v1/crx"' + #13#10 + #13#10
   else
-    Cmd := Cmd + 'reg delete "HKLM\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}" /f & ';
+    Reg := Reg + '[-HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\{#EdgeId}]' + #13#10 + #13#10;
 #endif
-  Result := '/c ' + Cmd + 'exit 0';
+  Path := ExpandConstant('{tmp}\screentime-browsers.reg');
+  if SaveStringToFile(Path, Reg, False) then
+    ShellExec('runas', ExpandConstant('{sys}\reg.exe'), 'import "' + Path + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-var
-  Code: Integer;
 begin
-  if (CurStep = ssPostInstall) and WizardIsTaskSelected('browserext') then
-    ShellExec('runas', ExpandConstant('{cmd}'), StoreKeysCommand(True), '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('browserext') then ApplyMachineKeys(True);
 end;
 
 function HasMachineKeys(): Boolean;
@@ -125,11 +126,8 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  Code: Integer;
 begin
-  if (CurUninstallStep = usPostUninstall) and HasMachineKeys() then
-    ShellExec('runas', ExpandConstant('{cmd}'), StoreKeysCommand(False), '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if (CurUninstallStep = usPostUninstall) and HasMachineKeys() then ApplyMachineKeys(False);
 end;
 #endif
 

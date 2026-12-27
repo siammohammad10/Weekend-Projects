@@ -157,10 +157,12 @@ jobs:
             'HKLM:\SOFTWARE\Wow6432Node\Google\Chrome\Extensions\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' = 'https://clients2.google.com/service/update2/crx'
             'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Edge\Extensions\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' = 'https://edge.microsoft.com/extensionwebstorebase/v1/crx'
           }
+          $bad = 0
           foreach ($k in $checks.Keys) {
             $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).update_url
-            if ($v -ne $checks[$k]) { throw "Missing or wrong: $k ($v)" }
+            if ($v -eq $checks[$k]) { "ok    $k" } else { "FAIL  $k ($v)"; $bad++ }
           }
+          if ($bad) { throw "$bad browser entries are missing" }
           "The installer offered the extension to Chrome and Edge, for this user and for the PC"
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Windows Screen Time'
           & (Join-Path $app 'ScreenTime.Tracker.exe') --quit
