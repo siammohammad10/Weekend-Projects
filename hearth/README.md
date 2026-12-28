@@ -6,11 +6,7 @@ Screen time for a Windows PC, like Digital Wellbeing on Android or Screen Time o
 
 https://github.com/user-attachments/assets/a8a4812e-415f-453c-8c6b-8506056805eb
 
-The app screens are recordings of the real app with sample data; the 3D and the countdown ring were added for the video. There's also a [sharper copy](https://siammohammad10.github.io/Weekend-Projects/hearth/video.html) in 1080p.
-
-Everything stays on the PC. Nothing is sent anywhere. (Before version 0.7 it was called Windows Screen Time; updating keeps your history.)
-
-> **Status:** an early version. It has been installed on a Windows PC, where it opens and counts apps, but most of it hasn't been tried there yet. GitHub's Windows machine builds it, runs the tests, installs and uninstalls it, runs the tracker and draws every page, and the website extension is tested end to end in Chromium (see [What's been checked](#whats-been-checked)). Whether the counts match a full day of use, pausing apps and bedtime grayscale still need trying on a real computer.
+Everything stays on the PC. Nothing is sent anywhere.
 
 ## What it does
 
