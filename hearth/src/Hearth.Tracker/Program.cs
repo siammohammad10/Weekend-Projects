@@ -97,10 +97,14 @@ internal static unsafe class Program
         _packaged = IsPackaged();
         // In the .msix package, Windows starts the tracker through the package's startup task instead.
         if (!_packaged) RegisterStartup();
-        RemoveOldName();
-        CopyExtension();
-        RegisterNativeHost();
-        AddStoreExtension();
+        // The Store version can't talk to browsers (see Edition).
+        if (!Edition.IsStore)
+        {
+            RemoveOldName();
+            CopyExtension();
+            RegisterNativeHost();
+            AddStoreExtension();
+        }
 
         fixed (char* cls = "HearthTracker")
         {

@@ -4,7 +4,8 @@
 #
 #   ./build-msix.ps1 -Version 1.0.0 -Store
 # builds the package for the Microsoft Store instead: with the name and publisher the Store gave the app, and not signed,
-# because the Store signs it. The Store also brings the runtime along by itself.
+# because the Store signs it. The Store also brings the runtime along by itself. Microsoft didn't approve the capability
+# that lets browsers see the extension's host, so this package leaves out everything about websites.
 param(
   [Parameter(Mandatory)] [string] $Version,
   [string] $Pfx,
@@ -20,6 +21,11 @@ if ($Store) {
   $name = 'MohammadSiam.HearthScreenTime'; $displayName = 'Hearth Screen Time'
   $Publisher = 'CN=839440AF-844A-4A45-B113-3ABF39036085'
   if ($Version -like '0.*') { throw "The Store doesn't take versions that start with 0" }
+  # The Store wants a new number for every package, even when the app's own version stays the same. Raise this for another
+  # package of the same version, and set it back to 0 for a new version: 1.0.0 becomes 1.0.1, and 1.0.1 becomes 1.0.10.
+  $storeBuild = 1
+  $n = $Version.Split('.')
+  $Version = "$($n[0]).$($n[1]).$([int]$n[2] * 10 + $storeBuild)"
 } elseif (-not $Pfx) { throw 'Give a certificate with -Pfx, or use -Store' }
 $here = $PSScriptRoot
 $root = Split-Path $here
@@ -46,7 +52,7 @@ $warName = $fm.Package.Identity.Name; $warVersion = $fm.Package.Identity.Version
 $layout = Join-Path ([IO.Path]::GetTempPath()) "hearth-msix-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory $layout | Out-Null
 Copy-Item (Join-Path $root 'out/Hearth.exe'), (Join-Path $root 'out/Hearth.Tracker.exe') $layout
-Copy-Item (Join-Path $root 'extension') (Join-Path $layout 'extension') -Recurse
+if (-not $Store) { Copy-Item (Join-Path $root 'extension') (Join-Path $layout 'extension') -Recurse }
 Copy-Item (Join-Path $here 'Assets') (Join-Path $layout 'Assets') -Recurse
 Copy-Item (Join-Path $here 'Public') (Join-Path $layout 'Public') -Recurse
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $layout 'LICENSE.txt')
@@ -55,6 +61,7 @@ $manifest = (Get-Content (Join-Path $here 'AppxManifest.xml') -Raw).
   Replace('{NAME}', $name).Replace('{DISPLAY_NAME}', $displayName).Replace('{PUBLISHER}', $Publisher).Replace('{VERSION}', "$Version.0").
   Replace('{WAR_NAME}', $warName).Replace('{WAR_VERSION}', $warVersion).Replace('{WAR_PUBLISHER}', $warPublisher).
   Replace('{WIDGET_CLSID}', $clsid)
+if ($Store) { $manifest = $manifest -replace '(?s)<!--not in the Store-->.*?<!--/not in the Store-->', '' }
 Set-Content -Path (Join-Path $layout 'AppxManifest.xml') -Value $manifest -Encoding utf8
 
 # Pack and sign with the Windows SDK tools.

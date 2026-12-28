@@ -113,6 +113,17 @@ jobs:
               throw "Drawing $file failed with code $($proc.ExitCode)"
             }
           }
+          # The Store version, without anything about websites. These are also its Store screenshots.
+          $store = Join-Path $env:RUNNER_TEMP 'fixture-store.db'
+          dotnet run --project tests/Hearth.Tests -c Release -- --fixture $store no-sites
+          $env:HEARTH_TEST_STORE = '1'
+          foreach ($pg in @('activity', 'dark'), @('timers', 'dark'), @('downtime', 'dark'), @('focus', 'light'), @('settings', 'dark')) {
+            $file = "renders/store-$($pg[0])-$($pg[1])-1920x1000.png"
+            $proc = Start-Process -FilePath out/Hearth.exe -ArgumentList '--db', $store, '--render', $file, '--page', $pg[0], '--theme', $pg[1], '--size', '1920x1000' -PassThru
+            $proc.WaitForExit()
+            if ($proc.ExitCode -ne 0 -or -not (Test-Path $file)) { throw "Drawing $file failed with code $($proc.ExitCode)" }
+          }
+          $env:HEARTH_TEST_STORE = $null
           Get-ChildItem renders | Format-Table Name, Length
 
       - name: Click through the real window and check every transition finishes
@@ -314,12 +325,27 @@ jobs:
           & (Join-Path $kit.FullName 'x64\signtool.exe') sign /fd SHA256 /sha1 $cert.Thumbprint $copy | Out-Host
           if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
 
-          # Start with nothing left from the other versions.
-          Get-Process Hearth, Hearth.Tracker -ErrorAction SilentlyContinue | Stop-Process -Force
-          $data = Join-Path $env:LOCALAPPDATA 'Hearth'
-          Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+          # The Store didn't approve the capability for browsers, so the package mustn't ask for it.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($msix)
+          $reader = [IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open()); $manifest = $reader.ReadToEnd(); $reader.Close()
+          $extension = @($zip.Entries | Where-Object FullName -like 'extension/*').Count; $zip.Dispose()
+          if ($manifest -match 'unvirtualizedResources|WriteVirtualization') { throw 'The Store package still asks to skip virtualization' }
+          if ($extension) { throw 'The Store package still has the browser extension' }
+          "SYS ok    the Store package's restricted capabilities: $([regex]::Matches($manifest, '<rescap:Capability Name="(\w+)"') | ForEach-Object { $_.Groups[1].Value })"
+
+          # Start as if someone moved from the .exe version: its history is there, with a limit that's nearly used up in Notepad.
+          Get-Process Hearth, Hearth.Tracker, notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+          $old = Join-Path $env:LOCALAPPDATA 'Hearth'
+          Remove-Item $old -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $old | Out-Null
           $keys = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.hearth', 'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.hearth'
           $keys | ForEach-Object { Remove-Item $_ -Recurse -Force -ErrorAction SilentlyContinue }
+          $note = Start-Process notepad.exe -PassThru; Start-Sleep -Seconds 2; $notepad = (Get-Process -Id $note.Id).Path; $note | Stop-Process -Force
+          $dll = 'tests/Hearth.Tests/bin/Release/net10.0/Hearth.Tests.dll'
+          dotnet $dll --rule (Join-Path $old 'usage.db') category $notepad
+          if ($LASTEXITCODE -ne 0) { throw 'No test data' }
+          $before = Get-ChildItem $old | ForEach-Object { "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }
 
           Add-AppxPackage -Path $copy
           $pkg = Get-AppxPackage MohammadSiam.HearthScreenTime
@@ -329,18 +355,39 @@ jobs:
           Start-Sleep -Seconds 12
           $running = Get-Process Hearth, Hearth.Tracker -ErrorAction SilentlyContinue
           $running | ForEach-Object { "$($_.Name) from $($_.Path)" }
-          if (@($running | Where-Object { $_.Path -like '*WindowsApps*' }).Count -lt 2) { throw "The dashboard and the tracker from the Store package aren't both running" }
-          if (-not (Test-Path (Join-Path $data 'usage.db'))) { throw "The history isn't in $data" }
-          foreach ($k in $keys) {
-            $file = (Get-Item $k -ErrorAction SilentlyContinue)?.GetValue('')
-            if (-not $file) { throw "A browser can't see $k" }
-            if (-not (Test-Path $file)) { throw "$k points at $file, which other programs can't see" }
+          $data = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalCache\Hearth"
+          if (@($running | Where-Object { $_.Path -like '*WindowsApps*' }).Count -lt 2) {
+            Get-ChildItem $data -Filter *.log -ErrorAction SilentlyContinue | Get-Content -Tail 30
+            throw "The dashboard and the tracker from the Store package aren't both running"
           }
-          "SYS ok    the Store package runs, and the browsers can find its host"
-          Get-Process Hearth, Hearth.Tracker -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not (Test-Path (Join-Path $data 'usage.db'))) { throw "The history isn't in $data" }
+          "The Store version's folder has: $((Get-ChildItem $data).Name -join ', ')"
+          $dump = dotnet $dll --dump (Join-Path $data 'usage.db')
+          if (-not ($dump -match '^timer\|')) { throw "The limit from the other version didn't come along: $dump" }
+          "SYS ok    the Store version brings the other version's history along"
+          if ($keys | Where-Object { Test-Path $_ }) { throw 'The Store version left browser keys' }
+
+          # With the dashboard closed, the limit runs out in Notepad and the cover comes up.
+          Get-Process Hearth -ErrorAction SilentlyContinue | Stop-Process -Force
+          $note = Start-Process notepad.exe -PassThru
+          $cover = $null
+          for ($i = 0; $i -lt 60 -and -not $cover; $i++) {
+            Start-Sleep -Milliseconds 500
+            $cover = Get-CimInstance Win32_Process -Filter "Name='Hearth.exe'" | Where-Object CommandLine -like '*--paused*'
+          }
+          if (-not $cover) {
+            dotnet $dll --dump (Join-Path $data 'usage.db')
+            Get-ChildItem $data -Filter *.log -ErrorAction SilentlyContinue | Get-Content -Tail 30
+            throw "The Store version didn't pause Notepad"
+          }
+          "SYS ok    the Store version pauses an app after $($i / 2) s"
+          $after = Get-ChildItem $old | ForEach-Object { "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }
+          if ("$before" -ne "$after") { throw "The Store version changed the other version's files: $before -> $after" }
+          $log = Join-Path $data 'tracker.log'; if (Test-Path $log) { Get-Content $log -Tail 30; throw 'The tracker logged a problem' }
+
+          Get-Process Hearth, Hearth.Tracker, notepad -ErrorAction SilentlyContinue | Stop-Process -Force
           Remove-AppxPackage $pkg.PackageFullName
-          $keys | ForEach-Object { Remove-Item $_ -Recurse -Force -ErrorAction SilentlyContinue }
-          Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item $old -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Run Microsoft's app certification kit on it
         continue-on-error: true

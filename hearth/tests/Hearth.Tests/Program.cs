@@ -1,6 +1,6 @@
 using Hearth.Core;
 
-if (args.Length == 2 && args[0] == "--fixture") return Fixture.Write(args[1]);
+if (args.Length is 2 or 3 && args[0] == "--fixture") return Fixture.Write(args[1], sites: args.Length == 2);
 if (args.Length == 5 && args[0] == "--timer") return Fixture.Timer(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]));
 if (args.Length == 2 && args[0] == "--dump") return Fixture.Dump(args[1]);
 if (args.Length == 2 && args[0] == "--big") return Fixture.Big(args[1]);
@@ -825,6 +825,33 @@ Test("the Start menu and search are part of Windows", () =>
     long minute = store.StartOf(store.Today()).ToUnixTimeSeconds() / 60;
     store.Record([new MinuteUsage(minute, "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy!App", "Windows Start Experience Host", 20), new MinuteUsage(minute, @"C:\Apps\a.exe", "A", 30)], []);
     Eq("A", store.Day(store.Today()).Apps.Single().App.Name, "older ones aren't listed either");
+});
+
+Test("brings the history along from another version, once", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("hearth-import").FullName;
+    string from = Path.Combine(dir, "old.db"), to = Path.Combine(dir, "new.db");
+    True(!Store.Import(from, to) && !File.Exists(to), "nothing to bring");
+    using (var old = new Store(from))
+    {
+        old.Record([new MinuteUsage(old.StartOf(old.Today()).ToUnixTimeSeconds() / 60, @"C:\Apps\a.exe", "A", 30)], []);
+        old.SetTimer(@"C:\Apps\a.exe", 45);
+        // Still open, so part of it is in the -wal file.
+        var results = new bool[4];
+        Parallel.For(0, 4, i => results[i] = Store.Import(from, to));
+        Eq(1, results.Count(r => r), "only one of several does it");
+    }
+    using (var store = new Store(to))
+    {
+        Eq(30L, store.Day(store.Today()).TotalSeconds, "usage");
+        Eq(45, store.Timers().Single().MinutesPerDay, "timers");
+        store.SetTimer(@"C:\Apps\a.exe", 60);
+    }
+    True(!Store.Import(from, to), "not twice");
+    using (var store = new Store(to)) Eq(60, store.Timers().Single().MinutesPerDay, "what changed since is kept");
+    Eq("new.db,old.db", string.Join(",", Directory.GetFiles(dir).Select(Path.GetFileName).Where(f => !f!.Contains('-')).Order()), "nothing left over");
+    var bad = Path.Combine(dir, "bad.db"); File.WriteAllText(bad, new string('x', 9000));
+    True(!Store.Import(bad, Path.Combine(dir, "fresh.db")) && !File.Exists(Path.Combine(dir, "fresh.db")), "a damaged one isn't brought along");
 });
 
 // ---------- run ----------

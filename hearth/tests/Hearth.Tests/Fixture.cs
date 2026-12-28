@@ -97,7 +97,7 @@ static class Fixture
         return 0;
     }
 
-    public static int Write(string path)
+    public static int Write(string path, bool sites = true)
     {
         if (File.Exists(path)) File.Delete(path);
         using var store = new Store(path);
@@ -116,6 +116,7 @@ static class Fixture
             ("site:youtube.com", "youtube.com", 1.3),
             ("site:github.com", "github.com", 0.9),
         };
+        if (!sites) apps = [.. apps.Where(a => !Sites.IsSite(a.Key))];
         var rng = new Random(7);
         for (int d = 20; d >= 0; d--)
         {

@@ -39,6 +39,7 @@ public sealed class Store : IDisposable
     public static string DataFolder()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (Edition.DataFolder(local) is { } own) { Directory.CreateDirectory(own); return own; }
         var dir = Path.Combine(local, "Hearth");
         // Before it was called Hearth, the app kept its history in "WindowsScreenTime". Bring it along once.
         var old = Path.Combine(local, "WindowsScreenTime");
@@ -50,7 +51,55 @@ public sealed class Store : IDisposable
         return dir;
     }
 
-    public static string DefaultPath() => Path.Combine(DataFolder(), "usage.db");
+    public static string DefaultPath()
+    {
+        var path = Path.Combine(DataFolder(), "usage.db");
+        // Someone who moves from the .exe version to the one in the Store keeps their history.
+        if (Edition.Family is not null && Edition.IsStore)
+            Import(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearth", "usage.db"), path);
+        return path;
+    }
+
+    // Copies another version's history, once, if there's none here yet. The dashboard and the tracker can start together,
+    // so only one of them does it while the other waits.
+    public static bool Import(string from, string to)
+    {
+        if (File.Exists(to) || !File.Exists(from)) return false;
+        var copy = to + ".import";
+        void Clean() { foreach (var f in new[] { copy, copy + "-wal", copy + "-shm" }) if (File.Exists(f)) File.Delete(f); }
+        try
+        {
+            using var turn = WaitFor(to + ".lock");
+            if (turn is null || File.Exists(to)) return false;
+            Clean();
+            File.Copy(from, copy);
+            if (File.Exists(from + "-wal")) File.Copy(from + "-wal", copy + "-wal");
+            bool good;
+            using (var db = new Db(copy))
+            {
+                good = db.Query("PRAGMA quick_check").First().Text(0) == "ok";
+                if (good) db.Query("PRAGMA journal_mode=DELETE");   // puts everything in the one file
+            }
+            if (good) File.Move(copy, to);
+            Clean();
+            return good;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            try { Clean(); } catch (Exception) { }
+            return false;
+        }
+    }
+
+    static FileStream? WaitFor(string path)
+    {
+        for (int i = 0; i < 100; i++)
+        {
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(50); }
+        }
+        return null;
+    }
 
     public Store(string path, TimeZoneInfo? tz = null)
     {

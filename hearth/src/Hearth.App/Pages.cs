@@ -391,7 +391,9 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
     public override UIElement Build()
     {
         var page = Stack(Title("App timers"),
-            Caption("Give an app, a website or a whole category a daily limit. When the time is up, it's paused until midnight. Websites need the browser extension (see Settings)."));
+            Caption(Edition.IsStore
+                ? "Give an app or a whole category a daily limit. When the time is up, it's paused until midnight."
+                : "Give an app, a website or a whole category a daily limit. When the time is up, it's paused until midnight. Websites need the browser extension (see Settings)."));
         var today = Store.Today();
         var now = DateTimeOffset.UtcNow;
         var timers = Store.Timers();
@@ -453,7 +455,7 @@ internal sealed class TimersPage(MainWindow main) : Page(main)
     {
         var week = Store.Week(Store.Today().AddDays(-6));
         var have = new HashSet<string>(timers.Select(t => t.AppKey), StringComparer.OrdinalIgnoreCase);
-        var list = Stack(Segmented(["Apps and websites", "Categories"], _categories ? 1 : 0, i => { _categories = i == 1; Main.Refresh(Change.Body); })
+        var list = Stack(Segmented([Edition.IsStore ? "Apps" : "Apps and websites", "Categories"], _categories ? 1 : 0, i => { _categories = i == 1; Main.Refresh(Change.Body); })
             .With(s => { s.Margin = new Thickness(8, 6, 8, 8); s.HorizontalAlignment = HorizontalAlignment.Left; }));
         void Add(string key, long seconds) => list.Children.Add(RowButton(LimitRow(key, seconds == 0 ? "Not used in the last week" : $"{Format.Duration(seconds / 7)} a day on average", null),
             () => { _editing = key; Main.Refresh(Change.Body); }));
@@ -550,7 +552,7 @@ internal sealed class DowntimePage(MainWindow main) : Page(main)
             left.Children.Add(Caption($"Downtime is on now, until {d.Window.End.ToString("t", CultureInfo.CurrentCulture)}.").With(c => c.Margin = new Thickness(4, 12, 0, 0)));
         var right = Stack(SectionLabel("Always allowed", 0),
             Card(AppSwitches(d.Allowed, sites: false, Store.SetDowntimeApp, name => $"Allow {name} during downtime"), 8),
-            Caption("Windows itself, File Explorer and Hearth always work. Allowing Chrome or Edge allows the websites in it too.").With(c => c.Margin = new Thickness(4, 12, 0, 0)));
+            Caption("Windows itself, File Explorer and Hearth always work." + (Edition.IsStore ? "" : " Allowing Chrome or Edge allows the websites in it too.")).With(c => c.Margin = new Thickness(4, 12, 0, 0)));
         Body = new Columns(left, right) { Margin = new Thickness(0, 22, 0, 0) };
         page.Children.Add(Body);
         return page;
@@ -652,8 +654,11 @@ internal sealed class SettingsPage(MainWindow main) : Page(main)
         left.Children.Add(Card(Row(Stack(T("Weekly report", 15, Theme.SemiBold), T("A notification at the start of each week with how the last one went.", 13, Theme.Regular, Theme.Secondary, TextWrapping.Wrap)),
             Switch(Store.Setting("report.on") != "0", on => { Store.SetSetting("report.on", on ? "1" : "0"); Main.RefreshSoon(); }, "Weekly report"))).With(c => c.Margin = new Thickness(0, 12, 0, 0)));
 
-        left.Children.Add(SectionLabel("Websites"));
-        left.Children.Add(Card(WebsitesCard()));
+        if (!Edition.IsStore)
+        {
+            left.Children.Add(SectionLabel("Websites"));
+            left.Children.Add(Card(WebsitesCard()));
+        }
 
         var cats = Stack(Caption("Categories color the charts and can share a time limit. Click an app to change its category.").With(c => c.Margin = new Thickness(10, 4, 10, 8)));
         var apps = Store.Week(Store.Today().AddDays(-6)).Apps.Select(a => a.App).ToList();
