@@ -4,9 +4,9 @@
 
 Screen time for a Windows PC, like Digital Wellbeing on Android or Screen Time on an iPhone. It counts how long you actually use each app on this computer, shows it by day and week, and can pause an app once its daily time is up. Windows has nothing like this built in for your own use, so I made one.
 
-[![Clips from the Hearth video: the app opening, the week chart, an app's time running out and Downtime](docs/hearth-video-preview.webp)](https://siammohammad10.github.io/Weekend-Projects/hearth/video.html)
+https://github.com/user-attachments/assets/a8a4812e-415f-453c-8c6b-8506056805eb
 
-**[Watch the video with sound](https://siammohammad10.github.io/Weekend-Projects/hearth/video.html)** (1:12). The app screens are recordings of the real app with sample data; the 3D and the countdown ring were added for the video.
+The app screens are recordings of the real app with sample data; the 3D and the countdown ring were added for the video. There's also a [sharper copy](https://siammohammad10.github.io/Weekend-Projects/hearth/video.html) in 1080p.
 
 Everything stays on the PC. Nothing is sent anywhere. (Before version 0.7 it was called Windows Screen Time; updating keeps your history.)
 
