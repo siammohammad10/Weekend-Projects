@@ -298,6 +298,73 @@ jobs:
           Remove-AppxPackage $pkg.PackageFullName
           "Removed the package"
 
+      - name: Build the Microsoft Store package and try it
+        run: |
+          ./packaging/build-msix.ps1 -Version $env:VERSION -Store -Out dist/store
+          $msix = (Get-ChildItem dist/store -Filter '*.msix').FullName
+          # The Store signs the real one. To install it here, sign a copy with a test certificate that has the Store's publisher.
+          $copy = Join-Path $env:RUNNER_TEMP 'store-test.msix'
+          Copy-Item $msix $copy
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=839440AF-844A-4A45-B113-3ABF39036085' -KeyUsage DigitalSignature -FriendlyName 'Hearth Store test' `
+            -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $cer = Join-Path $env:RUNNER_TEMP 'store-test.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Directory | Where-Object Name -match '^10\.' | Sort-Object Name | Select-Object -Last 1
+          & (Join-Path $kit.FullName 'x64\signtool.exe') sign /fd SHA256 /sha1 $cert.Thumbprint $copy | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
+
+          # Start with nothing left from the other versions.
+          Get-Process Hearth, Hearth.Tracker -ErrorAction SilentlyContinue | Stop-Process -Force
+          $data = Join-Path $env:LOCALAPPDATA 'Hearth'
+          Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+          $keys = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.siammohammad10.hearth', 'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.siammohammad10.hearth'
+          $keys | ForEach-Object { Remove-Item $_ -Recurse -Force -ErrorAction SilentlyContinue }
+
+          Add-AppxPackage -Path $copy
+          $pkg = Get-AppxPackage MohammadSiam.HearthScreenTime
+          if ($pkg.PackageFamilyName -ne 'MohammadSiam.HearthScreenTime_j3ewydvaprna8') { throw "The package family is '$($pkg.PackageFamilyName)', not the one in Partner Center" }
+          "SYS ok    the Store package installs as $($pkg.PackageFullName)"
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!App"
+          Start-Sleep -Seconds 12
+          $running = Get-Process Hearth, Hearth.Tracker -ErrorAction SilentlyContinue
+          $running | ForEach-Object { "$($_.Name) from $($_.Path)" }
+          if (@($running | Where-Object { $_.Path -like '*WindowsApps*' }).Count -lt 2) { throw "The dashboard and the tracker from the Store package aren't both running" }
+          if (-not (Test-Path (Join-Path $data 'usage.db'))) { throw "The history isn't in $data" }
+          foreach ($k in $keys) {
+            $file = (Get-Item $k -ErrorAction SilentlyContinue)?.GetValue('')
+            if (-not $file) { throw "A browser can't see $k" }
+            if (-not (Test-Path $file)) { throw "$k points at $file, which other programs can't see" }
+          }
+          "SYS ok    the Store package runs, and the browsers can find its host"
+          Get-Process Hearth, Hearth.Tracker -ErrorAction SilentlyContinue | Stop-Process -Force
+          Remove-AppxPackage $pkg.PackageFullName
+          $keys | ForEach-Object { Remove-Item $_ -Recurse -Force -ErrorAction SilentlyContinue }
+          Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Run Microsoft's app certification kit on it
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          $cert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (-not (Test-Path $cert)) { 'WACK isn''t on this machine'; exit 0 }
+          $report = Join-Path $env:RUNNER_TEMP 'wack.xml'
+          & $cert reset | Out-Host
+          & $cert test -appxpackagepath (Join-Path $env:RUNNER_TEMP 'store-test.msix') -reportoutputpath $report | Out-Host
+          if (Test-Path $report) {
+            [xml]$r = Get-Content $report
+            "WACK overall: $($r.REPORT.OVERALL_RESULT)"
+            $r.SelectNodes('//TEST') | ForEach-Object {
+              "WACK $($_.SelectSingleNode('RESULT').InnerText.Trim()) (optional: $($_.OPTIONAL)) $($_.NAME)"
+              $_.SelectNodes('MESSAGES/MESSAGE') | Select-Object -First 6 | ForEach-Object { "WACK   $($_.TEXT)" }
+            }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hearth-store
+          path: hearth/dist/store/*.msix
+
       - name: Install, check and uninstall
         run: |
           $setup = "dist/Hearth-$env:VERSION-Setup.exe"
@@ -367,7 +434,7 @@ jobs:
       - name: Run the extension test
         run: node tests/extension/e2e.mjs
 
-  # Publishes a pre-release when VERSION changes on main, with the installer and the portable zip.
+  # Publishes a release when VERSION changes on main, with the installer and the portable zip.
   release:
     needs: [build, extension]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'

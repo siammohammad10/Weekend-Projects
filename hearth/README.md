@@ -160,7 +160,7 @@ npx playwright install chromium
 node tests/extension/e2e.mjs
 ```
 
-The package is built by `packaging/build-msix.ps1` from the published programs, with the Windows SDK's makeappx and signtool, and signed with the certificate you give it.
+The package is built by `packaging/build-msix.ps1` from the published programs, with the Windows SDK's makeappx and signtool, and signed with the certificate you give it. With `-Store` it builds the unsigned package for the Microsoft Store, with the identity the Store gave the app; the text and answers for that listing are in `store/microsoft-store.md`.
 
 Publishing the extension: upload `Hearth-extension-<version>.zip` from a release to the [Chrome Web Store](https://chrome.google.com/webstore/devconsole) and [Edge Add-ons](https://partner.microsoft.com/dashboard/microsoftedge), with the text and images in `store/`. When each listing is live, put its ID in `extension/store.json` and bump `VERSION`; from that release on, installing the app offers the extension to the browser.
 

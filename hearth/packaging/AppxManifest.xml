@@ -7,19 +7,33 @@
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 uap5 desktop desktop6 com rescap">
+  IgnorableNamespaces="uap uap3 uap5 desktop desktop6 virtualization com rescap">
 
-  <Identity Name="MohammadSiam.Hearth" Publisher="{PUBLISHER}" Version="{VERSION}" ProcessorArchitecture="x64" />
+  <Identity Name="{NAME}" Publisher="{PUBLISHER}" Version="{VERSION}" ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>Hearth</DisplayName>
+    <DisplayName>{DISPLAY_NAME}</DisplayName>
     <PublisherDisplayName>Mohammad Siam</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <!-- Write to the real AppData and registry, so the data and the browser setup are shared with the plain .exe version. -->
+    <!-- The browsers have to be able to read where the extension's host is, and the history is shared with the plain .exe
+         version. Windows 11 opens up only that folder and those two keys; Windows 10 doesn't know the newer elements and
+         uses the two older ones. -->
     <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
     <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+    <virtualization:FileSystemWriteVirtualization>
+      <virtualization:ExcludedDirectories>
+        <virtualization:ExcludedDirectory>$(KnownFolder:LocalAppData)\Hearth</virtualization:ExcludedDirectory>
+      </virtualization:ExcludedDirectories>
+    </virtualization:FileSystemWriteVirtualization>
+    <virtualization:RegistryWriteVirtualization>
+      <virtualization:ExcludedKeys>
+        <virtualization:ExcludedKey>HKEY_CURRENT_USER\Software\Google\Chrome\NativeMessagingHosts</virtualization:ExcludedKey>
+        <virtualization:ExcludedKey>HKEY_CURRENT_USER\Software\Microsoft\Edge\NativeMessagingHosts</virtualization:ExcludedKey>
+      </virtualization:ExcludedKeys>
+    </virtualization:RegistryWriteVirtualization>
   </Properties>
 
   <Dependencies>
@@ -33,7 +47,7 @@
 
   <Applications>
     <Application Id="App" Executable="Hearth.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Hearth" Description="See your screen time" BackgroundColor="transparent"
+      <uap:VisualElements DisplayName="{DISPLAY_NAME}" Description="See your screen time" BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>
         <desktop:Extension Category="windows.startupTask" Executable="Hearth.Tracker.exe" EntryPoint="Windows.FullTrustApplication">

@@ -1,14 +1,26 @@
 # Builds the .msix package from the published programs in ../out, and signs it.
 #   ./build-msix.ps1 -Version 0.4.0 -Pfx cert.pfx -PfxPassword secret -Publisher "CN=Mohammad Siam"
 # It also copies the Windows App SDK runtime packages the widget needs next to the .msix.
+#
+#   ./build-msix.ps1 -Version 1.0.0 -Store
+# builds the package for the Microsoft Store instead: with the name and publisher the Store gave the app, and not signed,
+# because the Store signs it. The Store also brings the runtime along by itself.
 param(
   [Parameter(Mandatory)] [string] $Version,
-  [Parameter(Mandatory)] [string] $Pfx,
-  [Parameter(Mandatory)] [string] $PfxPassword,
+  [string] $Pfx,
+  [string] $PfxPassword,
   [string] $Publisher = 'CN=Mohammad Siam',
-  [string] $Out = '../dist'
+  [string] $Out = '../dist',
+  [switch] $Store
 )
 $ErrorActionPreference = 'Stop'
+$name = 'MohammadSiam.Hearth'; $displayName = 'Hearth'
+if ($Store) {
+  # From Partner Center -> Hearth Screen Time -> Product identity.
+  $name = 'MohammadSiam.HearthScreenTime'; $displayName = 'Hearth Screen Time'
+  $Publisher = 'CN=839440AF-844A-4A45-B113-3ABF39036085'
+  if ($Version -like '0.*') { throw "The Store doesn't take versions that start with 0" }
+} elseif (-not $Pfx) { throw 'Give a certificate with -Pfx, or use -Store' }
 $here = $PSScriptRoot
 $root = Split-Path $here
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -40,7 +52,7 @@ Copy-Item (Join-Path $here 'Public') (Join-Path $layout 'Public') -Recurse
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $layout 'LICENSE.txt')
 $clsid = (Select-String -Path (Join-Path $root 'src/Hearth.App/Widgets.cs') -Pattern 'ClassId = "([0-9A-F-]+)"').Matches[0].Groups[1].Value
 $manifest = (Get-Content (Join-Path $here 'AppxManifest.xml') -Raw).
-  Replace('{PUBLISHER}', $Publisher).Replace('{VERSION}', "$Version.0").
+  Replace('{NAME}', $name).Replace('{DISPLAY_NAME}', $displayName).Replace('{PUBLISHER}', $Publisher).Replace('{VERSION}', "$Version.0").
   Replace('{WAR_NAME}', $warName).Replace('{WAR_VERSION}', $warVersion).Replace('{WAR_PUBLISHER}', $warPublisher).
   Replace('{WIDGET_CLSID}', $clsid)
 Set-Content -Path (Join-Path $layout 'AppxManifest.xml') -Value $manifest -Encoding utf8
@@ -49,9 +61,10 @@ Set-Content -Path (Join-Path $layout 'AppxManifest.xml') -Value $manifest -Encod
 $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Directory | Where-Object Name -match '^10\.' | Sort-Object Name | Select-Object -Last 1
 $makeappx = Join-Path $kit.FullName 'x64\makeappx.exe'
 $signtool = Join-Path $kit.FullName 'x64\signtool.exe'
-$msix = Join-Path $Out "Hearth-$Version.msix"
+$msix = Join-Path $Out $(if ($Store) { "Hearth-Screen-Time-$Version-Store.msix" } else { "Hearth-$Version.msix" })
 & $makeappx pack /o /d $layout /p $msix | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
+if ($Store) { "Built $msix for the Microsoft Store"; Remove-Item $layout -Recurse -Force; return }
 & $signtool sign /fd SHA256 /f $Pfx /p $PfxPassword $msix | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
 
