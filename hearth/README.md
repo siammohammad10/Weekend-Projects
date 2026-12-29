@@ -6,6 +6,8 @@ Screen time for a Windows PC, like Digital Wellbeing on Android or Screen Time o
 
 https://github.com/user-attachments/assets/a8a4812e-415f-453c-8c6b-8506056805eb
 
+**[Get it from the Microsoft Store](https://apps.microsoft.com/detail/9N9QS997S4RQ)**, where it's called Hearth Screen Time, or [download it here](#getting-it).
+
 Everything stays on the PC. Nothing is sent anywhere.
 
 ## What it does
@@ -31,9 +33,17 @@ Time counts for the app in front while the PC is unlocked and the screen is on. 
 
 ## Getting it
 
-There are two ways to install it, from the [latest release](https://github.com/siammohammad10/Weekend-Projects/releases?q=hearth). Pick one.
+**Microsoft Store (simplest)**
 
-**Setup.exe (simplest)**
+Get **[Hearth Screen Time](https://apps.microsoft.com/detail/9N9QS997S4RQ)** from the Microsoft Store. It installs without any warnings, has the widget and notification counts, and the Store keeps it up to date. It counts apps but not websites, because the Store didn't approve the permission browsers need to reach the app.
+
+If you had another version of Hearth, uninstall it first. The Store version copies its history the first time it opens. After that it keeps its own, and uninstalling it deletes that copy.
+
+**From GitHub, with websites**
+
+There are two ways to install this one, from the [latest release](https://github.com/siammohammad10/Weekend-Projects/releases?q=hearth). Pick one.
+
+**Setup.exe**
 
 1. Download **Hearth-…-Setup.exe** and run it. It installs for your account only, so there's no administrator prompt. Windows may say "Windows protected your PC" because the app isn't signed by a known publisher yet: click **More info**, then **Run anyway**.
 2. Open **Hearth** from the Start menu. The tracker shows up as a blue ring icon by the clock (it may be under the ^ arrow) and starts with Windows from now on.
@@ -56,13 +66,13 @@ Either way, time starts counting from then on, so the charts begin empty.
 
 **To stop it:** right-click the tray icon and choose **Quit**. To keep it from starting with Windows, turn off **Start with Windows** in Settings (in the package version, use Windows Settings → Apps → Startup).
 
-**To remove it:** uninstall it from Windows Settings → Apps. Your history stays in `%LOCALAPPDATA%\Hearth` in case you reinstall; delete that folder to remove it too.
+**To remove it:** uninstall it from Windows Settings → Apps. With the versions from GitHub, your history stays in `%LOCALAPPDATA%\Hearth` in case you reinstall; delete that folder to remove it too.
 
 It needs Windows 10 or 11, 64-bit. The widget needs Windows 11.
 
 ### Counting websites
 
-Time in Chrome and Edge counts as the browser until the extension is on, which tells the app which site is in the active tab. Then sites show up next to your apps, and you can give them timers and add them to Focus mode.
+This works with the versions from GitHub, not the one from the Microsoft Store. Time in Chrome and Edge counts as the browser until the extension is on, which tells the app which site is in the active tab. Then sites show up next to your apps, and you can give them timers and add them to Focus mode.
 
 **Once the extension is in the Chrome Web Store and Edge Add-ons** (it's on its way), the app adds it for you: after installing, the next time you open Chrome or Edge it asks whether to turn on "Hearth". Click **Enable** and that's it. Setup.exe can also add it for everyone on the PC, which asks for administrator permission once. Windows doesn't let any app turn a browser extension on without asking you.
 
@@ -190,7 +200,7 @@ Not checked yet, because it needs a real desktop with a person using it: that th
 
 ## What's next
 
-- Signing the package with a certificate Windows already trusts, so it installs with a double-click. The free route is the Microsoft Store, which signs it; the other is a code-signing certificate.
+- Signing the package with a certificate Windows already trusts, so it installs with a double-click. The Microsoft Store version already is; this one needs a code-signing certificate.
 - The extension in the Chrome Web Store and Edge Add-ons, so installing the app offers it to the browser and it takes one click to turn on. Everything for the listings is ready in `store/`.
 
 Do Not Disturb at bedtime isn't planned: Windows has no public way for an app to turn it on.
